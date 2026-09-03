@@ -51,6 +51,19 @@ test('图片默认按最终 Slot 名匹配，后者生效且删除恢复',()=>{
  assert.equal(parse(first+suffixResource).slots[0].defaultValue,'old');
 });
 
+test('图片素材库声明为文档级配置，最后出现的有效地址生效',()=>{
+ const first='[comment // $#图片素材库 = https://bbs.nga.cn/read.php?tid=1]\n';
+ const second='[comment // $#图片素材库 = read.php?tid=2]\n';
+ const imageDefault='[comment // $#海报!图片 = https://img.example/default.webp]\n';
+ const m=parse(first+imageDefault+second+'[comment // $海报][img]https://img.example/default.webp[/img]');
+ assert.equal(m.defaultMediaPostUrl,'read.php?tid=2');
+ assert.deepEqual(m.mediaPostDeclarations.map(item=>item.postUrl),['https://bbs.nga.cn/read.php?tid=1','read.php?tid=2']);
+ assert.equal(m.defaultDeclarations.length,1);
+ assert.equal(m.slots[0].defaultValue,'https://img.example/default.webp');
+ assert.equal(parse('[comment // #图片素材库 = read.php?tid=3]').defaultMediaPostUrl,'');
+ assert.equal(parse('[comment // $#图片素材库 = ]').defaultMediaPostUrl,'');
+});
+
 test('Slot 与 StyleBlock source 显式保留重命名 token 引用',()=>{
  const suffix=parse('[comment // $尾++][comment // $图][img]x[/img][comment // $尾--]');
  const suffixSlot=suffix.slots[0];
@@ -66,6 +79,7 @@ test('Slot 与 StyleBlock source 显式保留重命名 token 引用',()=>{
  const style=parse('[comment // $样式!属性][style color #ffffff]').styleBlocks[0];
  assert.equal(style.source.nameTokenId,style.source.nameTokenId);
  assert.equal(style.source.nameToken.name,'样式');
+ assert.deepEqual(style.logicalPath,['样式']);
  assert.equal(style.source.pairedNameTokenId,'');
  const uncategorized=parse('[img]x[/img]').slots[0];
  assert.equal(uncategorized.source.nameTokenId,'');
@@ -75,15 +89,138 @@ test('ordinary comments do not create extension semantics',()=>{
  const text='[comment // ++ordinary][comment // name][img]x[/img][comment // name!\u6587\u672c][comment // name!\u5c5e\u6027][comment // #name!\u56fe\u7247 = y][comment // name++][comment // name--][comment // --ordinary]';
  const m=parse(text);
  assert.equal(Object.keys(m.tokensById).length,0); assert.equal(m.defaultDeclarations.length,0); assert.equal(m.styleBlocks.length,0); assert.equal(m.diagnostics.length,0);
- assert.equal(m.slots.length,1); assert.equal(m.slots[0].name,'\u672a\u5206\u7c7b'); assert.equal(m.slots[0].source.nameToken,null);
+ assert.equal(m.slots.length,1); assert.equal(m.slots[0].name,'name'); assert.equal(m.slots[0].source.nameToken,null);
  const stack=parse('[comment // $++extension][comment // --extension][img]z[/img]');
- assert.equal(stack.diagnostics.length,1); assert.match(stack.diagnostics[0].message,/\u672a\u95ed\u5408/); assert.deepEqual(stack.slots[0].logicalPath,['\u672a\u5206\u7c7b','\u672a\u5206\u7c7b']);
+ assert.equal(stack.diagnostics.length,1); assert.match(stack.diagnostics[0].message,/\u672a\u95ed\u5408/); assert.deepEqual(stack.slots[0].logicalPath,['\u672a\u5206\u7c7b','--extension','--extension']);
 });
 
 test('resources after ordinary comments remain uncategorized',()=>{
  const m=parse('[comment // image][img]a[/img]\n[comment // link][url=b]\n[comment // background][style dybg 1;2;3;4;5;c]');
- assert.deepEqual(m.slots.map(x=>[x.source.sourceKind,x.name]),[['img','\u672a\u5206\u7c7b'],['url','\u672a\u5206\u7c7b'],['dybg','\u672a\u5206\u7c7b']]);
+ assert.deepEqual(m.slots.map(x=>[x.source.sourceKind,x.name]),[['img','image'],['url','link'],['dybg','background']]);
  assert.ok(m.slots.every(x=>x.source.nameTokenId===''));
+});
+
+test('未分类孤立插槽优先用同行普通 comment 命名',()=>{
+ const text=parse('[comment // 图标][img]a.png[/img]\n[comment // 标题][style color #ffffff]欢迎[/style]');
+ assert.deepEqual(text.slots.map(slot=>[slot.type,slot.name]),[['image','图标'],['text','标题']]);
+ assert.deepEqual(text.slots[0].logicalPath,['未分类','图标','图标']);
+ assert.deepEqual(text.slots[1].logicalPath,['未分类','标题','标题']);
+ assert.equal(text.slots[1].source.value,'欢迎');
+ const later=parse('[comment // 先][comment // 后][img]a.png[/img]');
+ assert.equal(later.slots[0].name,'后');
+ const after=parse('[img]a.png[/img][comment // 图注]');
+ assert.equal(after.slots[0].name,'图注');
+});
+
+test('未分类 url 包裹优先用内部普通 comment 命名',()=>{
+ const wrapped=parse('[url=https://example.test][comment // 入口][img]icon.png[/img]进入[/url]');
+ const group=blockAt(wrapped,['未分类','入口']);
+ assert.ok(group);
+ assert.deepEqual(slotSummary(group),['image:图片','text:进入','url:链接']);
+ const outside=parse('[comment // 外面][url=https://example.test]进入[/url]');
+ assert.ok(blockAt(outside,['未分类','进入']));
+ assert.equal(outside.slots.find(slot=>slot.type==='url').name,'链接');
+ assert.equal(blockAt(outside,['未分类','外面']),undefined);
+});
+
+test('孤立未命名图片和文本是未分类下的独立插槽',()=>{
+ const m=parse('[img]a.png[/img]\n[style color #ffffff]欢迎[/style]');
+ const img=m.slots.find(slot=>slot.type==='image');
+ const text=m.slots.find(slot=>slot.type==='text');
+ assert.equal(img.name,'图片'); assert.deepEqual(img.logicalPath,['未分类','图片','图片']);
+ assert.equal(text.name,'欢迎'); assert.equal(text.source.value,'欢迎'); assert.deepEqual(text.logicalPath,['未分类','欢迎','欢迎']);
+ assert.equal(blockAt(m,['未分类']).virtual,true);
+ assert.deepEqual(blockAt(m,['未分类']).blocks.map(block=>block.logicalPath),[['未分类','图片'],['未分类','欢迎']]);
+});
+
+test('style src 形成 ImageSlot，urlRange 只覆盖 src 值',()=>{
+ const text='[comment // $立绘][style width 10.7 height 3.2 src ./mon_202606/16/portrait.png]';
+ const m=parse(text);
+ assert.equal(m.slots.length,1);
+ const slot=m.slots[0];
+ assert.equal(slot.type,'image');
+ assert.equal(slot.source.sourceKind,'src');
+ assert.equal(slot.name,'立绘');
+ assert.equal(slot.source.value,'./mon_202606/16/portrait.png');
+ assert.equal(text.slice(slot.source.urlRange.start,slot.source.urlRange.end),'./mon_202606/16/portrait.png');
+ assert.equal(text.slice(slot.source.range.start,slot.source.range.end),'src ./mon_202606/16/portrait.png');
+});
+
+test('未命名 style src 进入未分类，url 包裹时归入子区块',()=>{
+ const isolated=parse('[style width 10 height 3 src ./a.png]');
+ assert.equal(isolated.slots.length,1);
+ assert.equal(isolated.slots[0].source.sourceKind,'src');
+ assert.deepEqual(isolated.slots[0].logicalPath,['未分类','图片','图片']);
+ assert.equal(isolated.slots[0].source.value,'./a.png');
+ const wrapped=parse('[url=https://example.test][style width 10 src icon.png]进入[/url]');
+ const group=blockAt(wrapped,['未分类','进入']);
+ assert.ok(group);
+ assert.deepEqual(slotSummary(group),['image:图片','text:进入','url:链接']);
+ assert.equal(wrapped.slots.find(slot=>slot.type==='image').source.sourceKind,'src');
+ assert.equal(wrapped.slots.find(slot=>slot.type==='image').source.value,'icon.png');
+});
+
+test('src 为空仍形成 ImageSlot，且不会把下一个属性当成地址',()=>{
+ const named=parse('[comment // $立绘][style width 10.7 height 3.2 src ]');
+ assert.equal(named.slots.length,1);
+ const slot=named.slots[0];
+ assert.equal(slot.type,'image');
+ assert.equal(slot.source.sourceKind,'src');
+ assert.equal(slot.source.value,'');
+ assert.equal(slot.source.urlRange.start,slot.source.urlRange.end);
+ const middle=parse('[comment // $立绘][style src  width 10 height 3]');
+ assert.equal(middle.slots.length,1);
+ assert.equal(middle.slots[0].source.sourceKind,'src');
+ assert.equal(middle.slots[0].source.value,'');
+ const uncat=parse('[style src ]');
+ assert.equal(uncat.slots.length,1);
+ assert.equal(uncat.slots[0].source.sourceKind,'src');
+ assert.equal(uncat.slots[0].source.value,'');
+ assert.deepEqual(uncat.slots[0].logicalPath,['未分类','图片','图片']);
+});
+
+test('!属性 style 的 src 是 URL 字段而不是 ImageSlot',()=>{
+ const text='[comment // $立绘!属性][style width 10.7 src ./portrait.png]';
+ const m=parse(text);
+ assert.equal(m.slots.length,0);
+ assert.equal(m.styleBlocks.length,1);
+ const src=m.styleBlocks[0].fields.find(field=>field.key==='src');
+ assert.ok(src);
+ assert.equal(src.label,'图片链接');
+ assert.equal(src.kind,'url');
+ assert.equal(src.value,'./portrait.png');
+ assert.equal(text.slice(src.range.start,src.range.end),'./portrait.png');
+});
+
+test('未命名 url 包裹的图片和文本形成未分类子区块',()=>{
+ const wrapped=parse('[url=https://example.test][img]icon.png[/img]进入[/url]');
+ const group=blockAt(wrapped,['未分类','进入']);
+ assert.ok(group); assert.equal(group.virtual,false); assert.equal(group.sourceOccurrences.length,0);
+ assert.deepEqual(slotSummary(group),['image:图片','text:进入','url:链接']);
+ assert.equal(wrapped.slots.find(slot=>slot.type==='url').source.value,'https://example.test');
+ assert.equal(wrapped.slots.find(slot=>slot.type==='image').source.value,'icon.png');
+ assert.equal(wrapped.slots.find(slot=>slot.type==='text').source.value,'进入');
+ const isolated=parse('[url=https://example.test/plain]');
+ assert.equal(isolated.slots.length,1); assert.deepEqual(isolated.slots[0].logicalPath,['未分类','链接','链接']);
+ const named=parse('[comment // $首页][url=https://example.test]进入首页[/url]');
+ assert.equal(named.slots.length,1); assert.equal(named.slots[0].name,'首页');
+ assert.equal(named.rootBlock.blocks.some(block=>block.name==='未分类'),false);
+});
+
+test('未知方括号按普通文本收集，未分类优先用第一条文本命名',()=>{
+ const wrapped=parse('[url=https://example.test][okok]标题[/url]');
+ const group=blockAt(wrapped,['未分类','[okok]标题']);
+ assert.ok(group);
+ const text=wrapped.slots.find(slot=>slot.type==='text');
+ assert.equal(text.source.value,'[okok]标题');
+ assert.equal(text.name,'[okok]标题');
+ const isolated=parse('[okok]单独');
+ assert.equal(isolated.slots.length,1);
+ assert.equal(isolated.slots[0].type,'text');
+ assert.equal(isolated.slots[0].source.value,'[okok]单独');
+ assert.equal(isolated.slots[0].name,'[okok]单独');
+ const sameName=parse('[url=a]同一[/url][url=b]同一[/url]');
+ assert.equal(sameName.blocks.filter(block=>block.name==='同一').length,2);
 });
 
 test('$ namespace prefix is excluded from name and nameRange',()=>{
@@ -98,6 +235,13 @@ test('Slot 三态严格派生为 disabled/default/manual',()=>{
  const custom=parse('[comment // $#A!图片 = x]\n[comment // $A][img]y[/img]').slots[0];
  const noDefault=parse('[comment // $A][img]y[/img]').slots[0];
  assert.deepEqual([empty.valueState,emptyWithDefault.valueState,equal.valueState,custom.valueState,noDefault.valueState],['disabled','disabled','default','manual','manual']);
+});
+
+test('StyleBlock occupancy derives from the raw attribute value',()=>{
+ const empty=parse('[comment // $A!属性]');
+ const occupied=parse('[comment // $A!属性][style color red]');
+ assert.equal(empty.styleBlocks[0].valueState,'disabled');
+ assert.equal(occupied.styleBlocks[0].valueState,'manual');
 });
 
 test('!属性形成具名 StyleBlock，suffix 仍作为其父 Block',()=>{
@@ -119,16 +263,17 @@ test('range 切片受 generation 和边界保护',()=>{
  assert.throws(()=>model.sliceModelRange(m,{start:-1,end:2}),RangeError);
 });
 
-test('tmp/test.bbcode 具体 Block/Slot 与 golden 摘要',()=>{
- const text=fs.readFileSync('tmp/test.bbcode','utf8'); const m=parse(text);
+test('representative banner fixture preserves nested Block and Slot structure',()=>{
+ const text='[comment // $++Pg1_海报][comment // $++版头左侧菜单][comment // $++左上图标菜单][comment // $++icon-01][comment // $悬停效果][img]icon.webp[/img][comment // $URL][url=https://example.test]入口[/url][comment // $--icon-01][comment // $--左上图标菜单][comment // $--版头左侧菜单][comment // $++版头右侧菜单][comment // $++右公告板][comment // $++TX-01][comment // $悬停效果][img]tx.webp[/img][style color #ffffff][comment // $文本!文本]公告[/style][comment // $URL][url=https://example.test/news]详情[/url][comment // $--TX-01][comment // $--右公告板][comment // $--版头右侧菜单][comment // $--Pg1_海报]';
+ const m=parse(text);
  const left=blockAt(m,['Pg1_海报','版头左侧菜单','左上图标菜单','icon-01']);
  assert.ok(left,'缺少左侧 icon-01 Block');
  assert.deepEqual(slotSummary(left),['image:悬停效果','url:URL']);
  const tx=blockAt(m,['Pg1_海报','版头右侧菜单','右公告板','TX-01']);
  assert.ok(tx,'缺少右公告板 TX-01 Block');
  assert.deepEqual(slotSummary(tx),['image:悬停效果','text:文本','url:URL']);
- const summary={blocks:m.blocks.length,slots:m.slots.length,styleBlocks:m.styleBlocks.length,resources:m.slots.length+m.styleBlocks.length+m.slots.reduce((count,slot)=>count+slot.conflicts.length,0),duplicateSlots:m.diagnostics.filter(x=>x.code==='duplicate-slot').length,rootNames:m.rootBlock.blocks.map(x=>x.name)};
- assert.deepEqual(summary,{blocks:58,slots:145,styleBlocks:2,resources:147,duplicateSlots:0,rootNames:['Pg1_海报','未分类']});
+ assert.equal(m.diagnostics.filter(x=>x.code==='duplicate-slot').length,0);
+ assert.deepEqual(m.rootBlock.blocks.map(x=>x.name),['Pg1_海报']);
  assert.equal(m.range.end,text.length);
 });
 
@@ -139,4 +284,12 @@ test('renderer 直接以 BannerModel 构建 current state',()=>{
  assert.match(renderer,/currentModel=nextModel/);
  assert.match(renderer,/buildBannerModel\(bbcode\|\|''\)/);
  assert.doesNotMatch(renderer,/parseResourceCatalog|projectCatalog/);
+});
+
+test('^ 前缀在简易模式隐藏区块及插槽但不影响显示名称或默认图片匹配',()=>{
+ const text='[comment // $#^隐藏图!图片 = default][comment // $^隐藏图][img]default[/img][comment // $++^区块][comment // $显示图][img]visible[/img][comment // $--区块]';
+ const m=parse(text); const hiddenSlot=m.slots.find(slot=>slot.name==='隐藏图'), hiddenBlock=blockAt(m,['区块']);
+ assert.equal(hiddenSlot.hiddenInSimpleMode,true); assert.equal(hiddenSlot.defaultValue,'default');
+ assert.equal(hiddenBlock.sourceOccurrences[0].hiddenInSimpleMode,true);
+ assert.equal(m.slots.find(slot=>slot.name==='显示图').hiddenInSimpleMode,false);
 });

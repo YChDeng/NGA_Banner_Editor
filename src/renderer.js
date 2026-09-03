@@ -3,31 +3,82 @@ import {hashText, validateReplacements, catalogDiagnosticRanges, resourceAnchorK
 import {catalogFingerprints,cacheResourceCounts} from './catalog-helpers.js';
 import {measurePerf} from './performance.js';
 import {buildBannerModel, SYSTEM_UNCATEGORIZED_KEY} from './banner-model.js';
-import {deriveResourceBindings} from './banner-model-view.js';
+import {deriveResourceBindings, projectResourcePresentation} from './banner-model-view.js';
+import {
+  createIcons,
+  ArrowUpToLine,
+  FilePenLine,
+  FolderOpen,
+  Image as ImageIcon,
+  Link as LinkIcon,
+  Plus,
+  RefreshCw,
+  Send,
+  Settings2,
+  Type
+} from 'lucide';
 ;(function () {
-  const ATTACH_BASE = 'https://img.nga.178.com/attachments';
+  // Chromium cannot complete a TLS handshake with NGA's image CDN, so attachments are loaded
+  // through the main process via the nga-img scheme instead of being requested directly.
+  const ATTACH_BASE = 'nga-img://img.nga.cn/attachments';
+  const NGA_ATTACH_ORIGIN_RE = /^(?:https?|nga-img):\/\/(?:img\d*\.ngacn\.cc|imgs?\d*\.nga\.cn|ngaimg\.178\.com|img\d*\.nga\.178\.com|img\.nga\.donews\.com|img\.nga\.bnbsky\.com|user-file\.nga\.178\.com)\/(?:attachments\/)?/i;
   const SORT_STORAGE_KEY = 'resourceSortMode';
   const SORT_MODES = new Set(['default', 'name-asc', 'name-desc']);
+  const APP_ICONS = {
+    ArrowUpToLine,
+    FilePenLine,
+    FolderOpen,
+    Image: ImageIcon,
+    Link: LinkIcon,
+    Plus,
+    RefreshCw,
+    Send,
+    Settings2,
+    Type
+  };
+
+  function hydrateIcons(root = document) {
+    if (!root) return;
+    try {
+      createIcons({
+        icons: APP_ICONS,
+        root,
+        attrs: { 'stroke-width': 1.75 }
+      });
+    } catch (error) {
+      // Keep the editor usable if an optional icon cannot be rendered. The failure is useful in
+      // diagnostics, while the button's accessible label remains available as a fallback.
+      console.error('[ui-icons]', error);
+    }
+  }
 
   const sourceHost = document.getElementById('source');
   let editor;
+  let sourceText = '';
   const sourceEditor = document.querySelector('.source-editor');
+  const editorPane = document.querySelector('.editor-pane');
   const preview = document.getElementById('preview');
-  const status = document.getElementById('status');
-  const previewStatus = document.getElementById('previewStatus');
-  const renderButton = document.getElementById('render');
-  const loginNgaButton = document.getElementById('loginNga');
   const postUrlInput = document.getElementById('postUrl');
   const loadPostButton = document.getElementById('loadPost');
   const savePostButton = document.getElementById('savePost');
-  const postStatus = document.getElementById('postStatus');
-  const authStatus = document.getElementById('authStatus');
+  const savePostLabel = document.getElementById('savePostLabel');
+  const reimportPostButton = document.getElementById('reimportPost');
+  const setTopicPinButton = document.getElementById('setTopicPin');
+  const changePostButton = document.getElementById('changePost');
+  const changePostLabel = document.getElementById('changePostLabel');
+  const bannerSubjectControl = document.getElementById('bannerSubjectControl');
+  const bannerSubjectDisplay = document.getElementById('bannerSubjectDisplay');
+  const bannerSubjectText = document.getElementById('bannerSubjectText');
+  const bannerSubjectInput = document.getElementById('bannerSubjectInput');
   const codeModeTab = document.getElementById('codeModeTab');
   const advancedModeTab = document.getElementById('advancedModeTab');
+  const simpleModeTab = document.getElementById('simpleModeTab');
   const codeModePanel = document.getElementById('codeModePanel');
+  const simpleModePanel = document.getElementById('simpleModePanel');
   const advancedModePanel = document.getElementById('advancedModePanel');
+  const simpleBlockList = document.getElementById('simpleBlockList');
+  const simpleInspector = document.getElementById('simpleInspector');
   const resourceList = document.getElementById('resourceList');
-  const resourceCount = document.getElementById('resourceCount');
   const resourceSort = document.getElementById('resourceSort');
   const resourceSearch = document.getElementById('resourceSearch');
   const resourceTypeFilter = document.getElementById('resourceTypeFilter');
@@ -35,24 +86,164 @@ import {deriveResourceBindings} from './banner-model-view.js';
   const resourceHoverPreview = document.getElementById('resourceHoverPreview');
   const resourceTooltip = document.getElementById('resourceTooltip');
   const resourceContextMenu = document.getElementById('resourceContextMenu');
+  const resourceTools = document.getElementById('resourceTools');
   const appShell = document.querySelector('.app-shell');
+  const workbenchPane = document.querySelector('.workbench-pane');
+  const loginGate = document.getElementById('loginGate');
+  const loginGateTitle = document.getElementById('loginGateTitle');
+  const loginGateMessage = document.getElementById('loginGateMessage');
+  const loginGateButton = document.getElementById('loginGateButton');
+  const postSetupGate = document.getElementById('postSetupGate');
+  const postSetupTitle = document.getElementById('postSetupTitle');
+  const postSetupForm = document.getElementById('postSetupForm');
+  const postSetupBannerUrl = document.getElementById('postSetupBannerUrl');
+  const postSetupImageUrl = document.getElementById('postSetupImageUrl');
+  const postSetupBannerStatus = document.getElementById('postSetupBannerStatus');
+  const postSetupImageStatus = document.getElementById('postSetupImageStatus');
+  const postSetupSubmit = document.getElementById('postSetupSubmit');
+  const postSetupCancel = document.getElementById('postSetupCancel');
+  const topicPinDialog = document.getElementById('topicPinDialog');
+  const topicPinForm = document.getElementById('topicPinForm');
+  const topicPinSubmit = document.getElementById('topicPinSubmit');
+  const topicPinCancel = document.getElementById('topicPinCancel');
+  const mainPostStatus = document.getElementById('mainPostStatus');
+  const mediaPostStatus = document.getElementById('mediaPostStatus');
+  const unpublishedStatus = document.getElementById('unpublishedStatus');
+  const errorStatus = document.getElementById('errorStatus');
+  const errorDetailsPopover = document.getElementById('errorDetailsPopover');
+  const errorDetailsList = document.getElementById('errorDetailsList');
+  const errorDetailsClose = document.getElementById('errorDetailsClose');
+  const loginStatus = document.getElementById('loginStatus');
+  const statusMessage = document.getElementById('statusMessage');
   const mainResizer = document.querySelector('.main-resizer');
+  const workbenchSeparator = document.getElementById('workbenchSeparator');
+  const operationNotice = document.getElementById('operationNotice');
+  const operationNoticeTitle = document.getElementById('operationNoticeTitle');
+  const operationNoticeMessage = document.getElementById('operationNoticeMessage');
+  const operationNoticeProgress = document.getElementById('operationNoticeProgress');
+  const operationNoticeClose = document.getElementById('operationNoticeClose');
 
   let currentModel = null;
   let currentResourceBindings = [];
+  let currentProjectedResourceById = new Map();
+  let currentProjection = null;
+  let advancedNeedsRender = true;
+  let simpleNeedsRender = true;
   let currentPostContext = null;
+  let publishedContent = '';
+  let publishedSubject = '';
+  let subjectEditOriginal = '';
+  let subjectEditing = false;
+  const subjectUndoStack = [];
+  const subjectRedoStack = [];
+  let workspaceHistoryBusy = false;
+  let publishing = false;
+  let pinning = false;
   let resourceSortMode = readSortMode();
   const directoryOpenState = new Map();
+  const simpleDirectoryOpenState = new Map();
   let catalogTimer = 0;
   let previewTimer = 0;
   let updateVersion = 0;
   let selectedResourceId = '';
+  let selectedSimpleBlockId = '';
   let resourceQuery = '';
   let resourceType = 'all';
   let suppressScheduledChange = false;
   let catalogFingerprintsCurrent = null;
   let previewFingerprint = '';
-  let previewStaging = null;
+  let previewRenderSequence = 0;
+  let committedPreviewArgsIds = new Set();
+  let authenticated = false;
+  let currentMediaContext = null;
+  let runtimeError = '';
+  let appliedDefaultMediaPostUrl = '';
+  let autoFilledImageUrl = '';
+  const POST_SETUP_INSPECT_DELAY_MS = 500;
+  const postSetupInspectTimers = { banner: 0, image: 0 };
+  const postSetupChecks = {
+    banner: { generation: 0, url: '', ok: false, failed: false },
+    image: { generation: 0, url: '', ok: false, failed: false }
+  };
+  const STATUS_MESSAGE_TIMEOUT_MS = 6000;
+  const WORKBENCH_SPLIT_KEY = 'nga-banner-editor-workbench-split';
+  let statusText = '';
+  let statusSeverity = 'info';
+  let statusMessageTimer = 0;
+  let operationNoticeTimer = 0;
+
+  function noticeTitle(detail) {
+    if (detail.partial) return '部分完成';
+    if (detail.outcome === 'error') return '操作失败';
+    if (detail.outcome === 'success') {
+      if (detail.phase === 'publish') return '发布完成';
+      if (detail.phase === 'load-banner') return '版头帖已打开';
+      return '操作完成';
+    }
+    if (detail.phase === 'publish') return '正在发布修改';
+    if (/upload|reconcile/.test(String(detail.phase || ''))) return '正在处理图片';
+    if (/floor/.test(String(detail.phase || ''))) return '正在处理楼层';
+    return '正在处理';
+  }
+
+  function showOperationNotice(detail = {}) {
+    if (!operationNotice) return;
+    // An idle event without a message only closes an unfinished busy notice. A preceding
+    // success/error event owns the visible result and must remain visible according to its policy.
+    if (!detail.message) {
+      if (!detail.busy && detail.phase === 'idle' && operationNotice.dataset.outcome === 'busy') {
+        clearTimeout(operationNoticeTimer);
+        operationNotice.hidden = true;
+      }
+      return;
+    }
+    clearTimeout(operationNoticeTimer);
+    // Removing and re-adding the countdown state around a layout read reliably restarts the CSS
+    // animation when one success notice immediately replaces another (for example after import).
+    operationNotice.removeAttribute('data-countdown');
+    const outcome = detail.outcome || (detail.busy ? 'busy' : 'success');
+    operationNotice.hidden = false;
+    operationNotice.dataset.outcome = outcome;
+    operationNoticeTitle.textContent = noticeTitle({ ...detail, outcome });
+    operationNoticeMessage.textContent = detail.message;
+    const total = Number(detail.total) || 0, current = Number(detail.current) || 0;
+    operationNoticeProgress.style.width = outcome === 'success'
+      ? '100%'
+      : total > 0 ? Math.max(4, Math.min(100, current / total * 100)) + '%' : (outcome === 'busy' ? '38%' : '100%');
+    operationNoticeClose.hidden = outcome === 'busy';
+    if (outcome === 'success') {
+      void operationNoticeProgress.offsetWidth;
+      operationNotice.dataset.countdown = 'true';
+      operationNoticeTimer = setTimeout(() => {
+        operationNotice.removeAttribute('data-countdown');
+        operationNotice.hidden = true;
+      }, 4200);
+    }
+  }
+
+  function getSourceText() {
+    return editor ? editor.getText() : sourceText;
+  }
+
+  function ensureEditor() {
+    if (editor) return editor;
+    editor = createEditorAdapter(sourceHost, { onChange: scheduleLiveUpdates, onSelectionChange: syncResourceFromSelection, onModEnter: render });
+    editor.setText(sourceText);
+    const initialVersion = editor.getHistoryVersion();
+    subjectUndoStack.forEach((entry) => { if (entry.bodyVersion === 0) entry.bodyVersion = initialVersion; });
+    subjectRedoStack.forEach((entry) => { if (entry.bodyVersion === 0) entry.bodyVersion = initialVersion; });
+    return editor;
+  }
+
+  function bodyHistoryVersion() {
+    return editor ? editor.getHistoryVersion() : 0;
+  }
+
+  function resetWorkspaceHistory() {
+    subjectUndoStack.length = 0;
+    subjectRedoStack.length = 0;
+    updatePublishState();
+  }
 
   function cancelPendingUpdates() {
     updateVersion += 1;
@@ -61,15 +252,20 @@ import {deriveResourceBindings} from './banner-model-view.js';
   }
 
   function setSourceValue(value) {
+    sourceText = value == null ? '' : String(value);
+    if (!editor) return;
     suppressScheduledChange = true;
-    editor.setText(value == null ? '' : String(value));
+    editor.setText(sourceText);
     suppressScheduledChange = false;
   }
 
   function scheduleLiveUpdates(update) {
     if (suppressScheduledChange) { suppressScheduledChange = false; return; }
+    subjectRedoStack.length = 0;
     const version = ++updateVersion;
-    const text = update?.state?.doc?.toString?.() ?? editor.getText();
+    const text = update?.state?.doc?.toString?.() ?? getSourceText();
+    sourceText = text;
+    updatePublishState();
     clearTimeout(catalogTimer); clearTimeout(previewTimer);
     setStatus('正在更新资源与预览…');
     catalogTimer = setTimeout(function () { if (version === updateVersion) updateResourceList(text); }, 120);
@@ -84,45 +280,678 @@ import {deriveResourceBindings} from './banner-model-view.js';
     selectResource(id, { reveal: true });
   }
 
+  // Native title tooltips proved unreliable here: the bar refreshes on every render and on every
+  // status message, and each rewrite restarts Chromium's dwell timer, so the tip only appeared when
+  // the app happened to be idle. These items feed the app's own tooltip instead, which is driven by
+  // a JS timer and is therefore unaffected by attribute churn. Writes still only happen on a real
+  // change so nothing is touched needlessly.
+  function setStatusbarItem(item, text, tooltip) {
+    if (item.textContent !== text) item.textContent = text;
+    if (item.dataset.tooltipPath !== tooltip) item.dataset.tooltipPath = tooltip;
+  }
+
+  // A context with no post id is not a loaded post; without this the bar happily announces
+  // "tid=undefined" whenever a half-built context arrives.
+  function loadedPost(context) {
+    return context && (context.tid != null || context.pid != null) ? context : null;
+  }
+
+  // Label and tooltip must always agree about whether a post is loaded. Deriving both here stops
+  // the bar claiming a post by name while its tooltip says nothing is imported.
+  function postStatusText(context, label, hint) {
+    if (!context) return { text: label + '：未设置', tooltip: '尚未打开' + hint + '，单击可打开帖子' };
+    const subject = String(context.subject || '').trim();
+    const name = Number(context.pid) > 0
+      ? subject || 'tid=' + Number(context.tid || 0)
+      : subject || context.threadSubject || '未命名主题';
+    return { text: label + '：' + name, tooltip: context.originalUrl || name };
+  }
+
+  function postDisplayName(context) {
+    const post = loadedPost(context);
+    if (!post) return '';
+    const subject = String(post.subject || '').trim();
+    if (Number(post.pid) > 0) return subject || '无标题';
+    return subject || post.threadSubject || '未命名主题';
+  }
+
+  function isTopicPost(context) {
+    return Boolean(loadedPost(context) && context.pid != null && Number(context.pid) === 0);
+  }
+
+  function editableBannerPost(context = currentPostContext) {
+    return Boolean(loadedPost(context) && context.pid != null);
+  }
+
+  function mediaContextWithBannerSubject(context) {
+    if (!loadedPost(context) || !editableBannerPost() || Number(context.tid) !== Number(currentPostContext.tid)) return context;
+    const subject = String(currentPostContext.subject || '');
+    if (isTopicPost(currentPostContext)) {
+      return { ...context, threadSubject: subject, ...(Number(context.pid || 0) === 0 ? { subject } : {}) };
+    }
+    if (Number(context.pid || 0) === Number(currentPostContext.pid || 0)) return { ...context, subject };
+    return context;
+  }
+
+  function applyLocalBannerSubject(subject) {
+    if (!editableBannerPost()) return;
+    const value = String(subject == null ? '' : subject);
+    currentPostContext = { ...currentPostContext, subject: value, ...(isTopicPost(currentPostContext) ? { threadSubject: value } : {}) };
+    currentMediaContext = mediaContextWithBannerSubject(currentMediaContext);
+    window.dispatchEvent(new CustomEvent('nga:banner-subject-draft', { detail: { context: { tid: currentPostContext.tid, pid: currentPostContext.pid, subject: value, threadSubject: currentPostContext.threadSubject } } }));
+    updateStatusbar();
+  }
+
+  function setBannerSubjectWidth(value) {
+    const canvas = setBannerSubjectWidth.canvas || (setBannerSubjectWidth.canvas = document.createElement('canvas'));
+    const context = canvas.getContext('2d');
+    context.font = getComputedStyle(bannerSubjectDisplay).font;
+    const contentWidth = context.measureText(String(value || '')).width;
+    bannerSubjectControl.style.setProperty('--subject-width', Math.max(150, Math.min(430, Math.ceil(contentWidth + 28))) + 'px');
+  }
+
+  function showBannerSubjectDisplay(value) {
+    subjectEditing = false;
+    const post = loadedPost(currentPostContext);
+    const untitledReply = Boolean(post && Number(post.pid) > 0 && !String(post.subject || '').trim());
+    bannerSubjectText.textContent = untitledReply ? '无标题' : (value || '未打开版头帖');
+    bannerSubjectDisplay.classList.toggle('is-untitled-reply', untitledReply);
+    setBannerSubjectWidth(bannerSubjectText.textContent);
+    bannerSubjectDisplay.hidden = false;
+    bannerSubjectInput.hidden = true;
+  }
+
+  function beginBannerSubjectEdit() {
+    if (!editableBannerPost() || publishing) return;
+    subjectEditing = true;
+    subjectEditOriginal = String(currentPostContext.subject || '');
+    bannerSubjectInput.value = subjectEditOriginal;
+    bannerSubjectDisplay.hidden = true;
+    bannerSubjectInput.hidden = false;
+    requestAnimationFrame(() => {
+      bannerSubjectInput.focus();
+      bannerSubjectInput.select();
+    });
+  }
+
+  function updateBannerSubjectEditor() {
+    const editable = editableBannerPost();
+    const post = loadedPost(currentPostContext);
+    const displayValue = post ? postDisplayName(post) : '未打开版头帖';
+    bannerSubjectDisplay.disabled = !editable || publishing;
+    bannerSubjectDisplay.setAttribute('aria-disabled', String(!editable || publishing));
+    bannerSubjectDisplay.classList.toggle('is-disabled', !editable || publishing);
+    if (!subjectEditing) showBannerSubjectDisplay(displayValue);
+    const tooltip = !post
+      ? '请先打开版头帖'
+      : editable
+        ? '修改版头帖标题'
+        : '当前帖子不能修改标题';
+    for (const element of [bannerSubjectDisplay, bannerSubjectInput]) {
+      element.title = tooltip;
+      element.dataset.tooltipPath = post?.originalUrl || tooltip;
+    }
+  }
+
+  function commitBannerSubjectEdit() {
+    if (!editableBannerPost()) return true;
+    const subject = bannerSubjectInput.value.trim();
+    if (isTopicPost(currentPostContext) && !subject) {
+      bannerSubjectInput.setAttribute('aria-invalid', 'true');
+      setStatus('主题标题不能为空', true);
+      requestAnimationFrame(() => bannerSubjectInput.focus());
+      return false;
+    }
+    bannerSubjectInput.removeAttribute('aria-invalid');
+    const previous = String(currentPostContext.subject || '');
+    bannerSubjectInput.value = subject;
+    if (subject !== previous) {
+      subjectUndoStack.push({ before: previous, after: subject, bodyVersion: bodyHistoryVersion() });
+      subjectRedoStack.length = 0;
+      subjectEditing = false;
+      applyLocalBannerSubject(subject);
+      setStatus('标题已修改');
+    }
+    showBannerSubjectDisplay(subject);
+    return true;
+  }
+
+  function cancelBannerSubjectEdit() {
+    bannerSubjectInput.removeAttribute('aria-invalid');
+    bannerSubjectInput.value = subjectEditOriginal;
+    showBannerSubjectDisplay(subjectEditOriginal);
+    setStatus('已取消标题修改');
+  }
+
+  function errorDetailItems() {
+    const diagnostics = (currentModel?.diagnostics || []).slice().sort((left, right) => {
+      const leftStart = Number.isInteger(left.from) ? left.from : Number.MAX_SAFE_INTEGER;
+      const rightStart = Number.isInteger(right.from) ? right.from : Number.MAX_SAFE_INTEGER;
+      return leftStart - rightStart || Number(left.line || 0) - Number(right.line || 0);
+    });
+    return [
+      ...(runtimeError ? [{ kind: 'runtime', id: 'runtime', message: runtimeError }] : []),
+      ...diagnostics.map((item) => ({ kind: 'diagnostic', ...item }))
+    ];
+  }
+
+  function renderErrorDetails() {
+    if (!errorDetailsList) return;
+    const items = errorDetailItems();
+    errorDetailsList.innerHTML = items.length ? items.map((item) => {
+      if (item.kind === 'runtime') {
+        return '<div role="listitem"><button class="error-details-item is-runtime" type="button" data-runtime-error><span>运行时错误</span><strong>' + escapeHtml(item.message) + '</strong></button></div>';
+      }
+      const line = item.line ? '第 ' + escapeHtml(item.line) + ' 行' : 'BBCode 错误';
+      return '<div role="listitem"><button class="error-details-item" type="button" data-error-id="' + escapeHtml(item.id) + '"><span>' + line + '</span><strong>' + escapeHtml(item.message) + '</strong></button></div>';
+    }).join('') : '<div class="error-details-empty" role="listitem">当前没有错误</div>';
+  }
+
+  function closeErrorDetails(restoreFocus = false) {
+    if (!errorDetailsPopover || errorDetailsPopover.hidden) return;
+    errorDetailsPopover.hidden = true;
+    errorStatus.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) errorStatus.focus();
+  }
+
+  function toggleErrorDetails() {
+    if (!errorDetailsPopover) return;
+    const opening = errorDetailsPopover.hidden;
+    if (!opening) {
+      closeErrorDetails();
+      return;
+    }
+    renderErrorDetails();
+    errorDetailsPopover.hidden = false;
+    errorStatus.setAttribute('aria-expanded', 'true');
+    requestAnimationFrame(() => errorDetailsList.querySelector('button')?.focus());
+  }
+
+  function updateStatusbar() {
+    const main = postStatusText(loadedPost(currentPostContext), '版头帖', '版头帖子');
+    setStatusbarItem(mainPostStatus, main.text, main.tooltip);
+    const media = postStatusText(loadedPost(currentMediaContext), '图片资源帖', '图片资源帖');
+    setStatusbarItem(mediaPostStatus, media.text, media.tooltip);
+    const banner = loadedPost(currentPostContext);
+    changePostLabel.textContent = '打开帖子';
+    changePostButton.setAttribute('aria-label', '打开帖子');
+    updateBannerSubjectEditor();
+    updatePublishState();
+    const diagnostics = currentModel?.diagnostics || [];
+    const count = diagnostics.length + (runtimeError ? 1 : 0);
+    setStatusbarItem(errorStatus, '错误：' + count, runtimeError || (diagnostics.length ? diagnostics.map((item) => item.message).join('\n') : '当前没有错误'));
+    errorStatus.classList.toggle('is-error', count > 0);
+    if (!errorDetailsPopover.hidden) renderErrorDetails();
+    setStatusbarItem(loginStatus, authenticated ? 'NGA：已登录' : 'NGA：未登录', authenticated ? '单击打开 NGA 网页，可在其中退出登录' : '单击登录 NGA');
+    setStatusbarItem(statusMessage, statusText, statusText || '这里显示最近一条操作提示');
+    if (statusMessage.dataset.severity !== statusSeverity) statusMessage.dataset.severity = statusSeverity;
+  }
+
+  // Every transient note in the app lands here, including the ones the image panel used to print
+  // under its address box. Failures stay put until something replaces them, while ordinary progress
+  // notes clear themselves so the bar does not keep stale text around.
+  function showStatusMessage(message, severity) {
+    const text = String(message == null ? '' : message).trim();
+    clearTimeout(statusMessageTimer);
+    statusText = text;
+    statusSeverity = text ? severity : 'info';
+    updateStatusbar();
+    if (text && severity !== 'error') {
+      statusMessageTimer = setTimeout(() => { statusText = ''; statusSeverity = 'info'; updateStatusbar(); }, STATUS_MESSAGE_TIMEOUT_MS);
+    }
+  }
+
   function setStatus(message, isError) {
-    status.textContent = message;
-    status.classList.toggle('is-error', Boolean(isError));
-    previewStatus.textContent = message;
-    previewStatus.classList.toggle('is-error', Boolean(isError));
+    runtimeError = isError ? String(message || '未知错误') : '';
+    showStatusMessage(message, isError ? 'error' : 'info');
+  }
+
+  function lockWorkspace() {
+    appShell.inert = !authenticated || !postSetupGate.hidden || !topicPinDialog.hidden;
+  }
+
+  function closeTopicPinDialog() {
+    if (pinning) return;
+    topicPinDialog.hidden = true;
+    lockWorkspace();
+    setTopicPinButton.focus();
+  }
+
+  function openTopicPinDialog() {
+    if (!isTopicPost(currentPostContext) || publishing || pinning) return;
+    if (document.activeElement === bannerSubjectInput && !commitBannerSubjectEdit()) return;
+    topicPinForm.reset();
+    topicPinDialog.hidden = false;
+    lockWorkspace();
+    requestAnimationFrame(() => topicPinForm.querySelector('input[name="level"]:checked')?.focus());
+  }
+
+  async function submitTopicPin(event) {
+    event.preventDefault();
+    if (!isTopicPost(currentPostContext) || pinning) return;
+    const form = new FormData(topicPinForm);
+    const settings = {
+      level: form.get('level'),
+      featured: form.get('featured'),
+      recommended: form.get('recommended')
+    };
+    pinning = true;
+    topicPinSubmit.disabled = true;
+    topicPinCancel.disabled = true;
+    updatePublishState();
+    setStatus('正在更新置顶设置…');
+    showOperationNotice({ busy: true, phase: 'topic-pin', message: '正在更新置顶设置…' });
+    try {
+      const result = await window.bbcodePreview.setTopicPin(settings);
+      pinning = false;
+      topicPinDialog.hidden = true;
+      lockWorkspace();
+      setStatus(result.message || '置顶设置已更新');
+      showOperationNotice({ outcome: 'success', phase: 'topic-pin', message: result.message || '置顶设置已更新' });
+      setTopicPinButton.focus();
+    } catch (error) {
+      pinning = false;
+      setStatus('置顶设置更新失败：' + error.message, true);
+      showOperationNotice({ outcome: 'error', phase: 'topic-pin', message: '置顶设置更新失败：' + error.message });
+    } finally {
+      topicPinSubmit.disabled = false;
+      topicPinCancel.disabled = false;
+      updatePublishState();
+    }
+  }
+
+  function postSetupFieldUrl(which) {
+    return (which === 'banner' ? postSetupBannerUrl : postSetupImageUrl).value.trim();
+  }
+
+  function setPostSetupFieldStatus(which, kind, text) {
+    const node = which === 'banner' ? postSetupBannerStatus : postSetupImageStatus;
+    const message = String(text || '').trim();
+    node.hidden = !message;
+    node.replaceChildren();
+    if (kind === 'ok' && message) {
+      const check = document.createElement('span');
+      check.className = 'post-setup-check';
+      check.setAttribute('aria-hidden', 'true');
+      check.textContent = '✓';
+      node.append(check, document.createTextNode(message));
+      node.setAttribute('aria-label', '链接有效：' + message);
+    } else {
+      node.textContent = message;
+      node.removeAttribute('aria-label');
+    }
+    node.classList.toggle('is-busy', kind === 'busy');
+    node.classList.toggle('is-ok', kind === 'ok');
+    node.classList.toggle('is-error', kind === 'error');
+  }
+
+  function updatePostSetupSubmitState() {
+    const bannerUrl = postSetupFieldUrl('banner');
+    const imageUrl = postSetupFieldUrl('image');
+    const bannerFailed = postSetupChecks.banner.failed && postSetupChecks.banner.url === bannerUrl;
+    const imageFailed = Boolean(imageUrl) && postSetupChecks.image.failed && postSetupChecks.image.url === imageUrl;
+    postSetupSubmit.disabled = !bannerUrl || bannerFailed || imageFailed;
+  }
+
+  function resetPostSetupForm() {
+    clearTimeout(postSetupInspectTimers.banner);
+    clearTimeout(postSetupInspectTimers.image);
+    postSetupInspectTimers.banner = 0;
+    postSetupInspectTimers.image = 0;
+    postSetupBannerUrl.value = '';
+    postSetupImageUrl.value = '';
+    autoFilledImageUrl = '';
+    postSetupChecks.banner = { generation: postSetupChecks.banner.generation + 1, url: '', ok: false, failed: false };
+    postSetupChecks.image = { generation: postSetupChecks.image.generation + 1, url: '', ok: false, failed: false };
+    setPostSetupFieldStatus('banner', '', '');
+    setPostSetupFieldStatus('image', '', '');
+    postSetupSubmit.disabled = true;
+  }
+
+  function updatePostSetupMode() {
+    postSetupTitle.textContent = '打开帖子';
+    postSetupSubmit.textContent = '打开帖子';
+  }
+
+  function hidePostSetup() {
+    postSetupGate.hidden = true;
+    resetPostSetupForm();
+    lockWorkspace();
+  }
+
+  function showPostSetupIfNeeded() {
+    if (!authenticated || loadedPost(currentPostContext)) {
+      hidePostSetup();
+      return;
+    }
+    const alreadyOpen = !postSetupGate.hidden;
+    postSetupGate.hidden = false;
+    lockWorkspace();
+    if (alreadyOpen) return;
+    resetPostSetupForm();
+    updatePostSetupMode();
+    postSetupCancel.hidden = true;
+  }
+
+  // The centred banner title, the status-bar post entries, and the image-resource empty state all
+  // open the same dialog. Unlike the first-run gate it stays available while a post is already
+  // loaded, and the current addresses are carried in so the user can switch or refine them without
+  // retyping everything.
+  function openPostSetup() {
+    if (!authenticated) return;
+    if (document.activeElement === bannerSubjectInput && !commitBannerSubjectEdit()) return;
+    if (!postSetupGate.hidden) {
+      return;
+    }
+    postSetupGate.hidden = false;
+    lockWorkspace();
+    resetPostSetupForm();
+    updatePostSetupMode();
+    const bannerUrl = currentPostContext?.originalUrl || '';
+    const imageUrl = currentMediaContext?.originalUrl || '';
+    if (bannerUrl) {
+      postSetupBannerUrl.value = bannerUrl;
+      postSetupChecks.banner.url = bannerUrl;
+      postSetupChecks.banner.ok = false;
+      postSetupChecks.banner.failed = false;
+    }
+    if (imageUrl) {
+      postSetupImageUrl.value = imageUrl;
+      postSetupChecks.image.url = imageUrl;
+      postSetupChecks.image.ok = false;
+      postSetupChecks.image.failed = false;
+      autoFilledImageUrl = imageUrl;
+    }
+    postSetupCancel.hidden = false;
+    updatePostSetupSubmitState();
+  }
+
+  function applyDefaultImagePostFromBanner(content) {
+    const defaultUrl = String(buildBannerModel(content || '').defaultMediaPostUrl || '').trim();
+    const current = postSetupFieldUrl('image');
+    const userOwned = current && current !== autoFilledImageUrl;
+    if (userOwned) return;
+    if (!defaultUrl) {
+      if (current && current === autoFilledImageUrl) {
+        postSetupImageUrl.value = '';
+        autoFilledImageUrl = '';
+        postSetupChecks.image.generation += 1;
+        postSetupChecks.image.url = '';
+        postSetupChecks.image.ok = false;
+        postSetupChecks.image.failed = false;
+        setPostSetupFieldStatus('image', '', '');
+        updatePostSetupSubmitState();
+      }
+      return;
+    }
+    if (current === defaultUrl && postSetupChecks.image.ok) return;
+    postSetupImageUrl.value = defaultUrl;
+    autoFilledImageUrl = defaultUrl;
+    inspectPostSetupUrl('image', { filledFromBanner: true });
+  }
+
+  async function inspectPostSetupUrl(which, options = {}) {
+    clearTimeout(postSetupInspectTimers[which]);
+    postSetupInspectTimers[which] = 0;
+    const url = postSetupFieldUrl(which);
+    if (!url) {
+      postSetupChecks[which].generation += 1;
+      postSetupChecks[which].url = '';
+      postSetupChecks[which].ok = false;
+      postSetupChecks[which].failed = false;
+      if (which === 'banner') setPostSetupFieldStatus('banner', 'error', '请填写版头帖地址。');
+      else setPostSetupFieldStatus('image', '', '');
+      updatePostSetupSubmitState();
+      return;
+    }
+    if (!options.force && postSetupChecks[which].ok && postSetupChecks[which].url === url) return;
+    const gen = ++postSetupChecks[which].generation;
+    postSetupChecks[which].ok = false;
+    postSetupChecks[which].failed = false;
+    postSetupChecks[which].url = url;
+    setPostSetupFieldStatus(which, 'busy', options.filledFromBanner ? '已按版头帖填入，正在检查这个帖子…' : '正在检查这个帖子…');
+    updatePostSetupSubmitState();
+    try {
+      const result = await window.bbcodePreview.inspectPost(url);
+      if (gen !== postSetupChecks[which].generation) return;
+      postSetupChecks[which].ok = true;
+      postSetupChecks[which].failed = false;
+      const name = result.subject || '未命名主题';
+      setPostSetupFieldStatus(which, 'ok', name + (options.filledFromBanner ? '（默认图片帖）' : ''));
+      if (which === 'banner' && options.applyDefault) applyDefaultImagePostFromBanner(result.content);
+    } catch (error) {
+      if (gen !== postSetupChecks[which].generation) return;
+      postSetupChecks[which].ok = false;
+      postSetupChecks[which].failed = true;
+      setPostSetupFieldStatus(which, 'error', error.message || '无法打开这个帖子，请检查地址和权限');
+    }
+    updatePostSetupSubmitState();
+  }
+
+  function schedulePostSetupInspect(which) {
+    const url = postSetupFieldUrl(which);
+    if (url !== postSetupChecks[which].url) {
+      postSetupChecks[which].generation += 1;
+      postSetupChecks[which].ok = false;
+      postSetupChecks[which].failed = false;
+      postSetupChecks[which].url = '';
+      if (which === 'banner' && autoFilledImageUrl && postSetupFieldUrl('image') === autoFilledImageUrl) {
+        postSetupImageUrl.value = '';
+        autoFilledImageUrl = '';
+        postSetupChecks.image.generation += 1;
+        postSetupChecks.image.ok = false;
+        postSetupChecks.image.failed = false;
+        postSetupChecks.image.url = '';
+        setPostSetupFieldStatus('image', '', '');
+      }
+    }
+    updatePostSetupSubmitState();
+    clearTimeout(postSetupInspectTimers[which]);
+    const gen = postSetupChecks[which].generation;
+    postSetupInspectTimers[which] = setTimeout(() => {
+      if (gen !== postSetupChecks[which].generation) return;
+      inspectPostSetupUrl(which, which === 'banner' ? { applyDefault: true } : undefined);
+    }, POST_SETUP_INSPECT_DELAY_MS);
+  }
+
+  function setAuthenticated(next, reason = '') {
+    const signedOut = authenticated && !next;
+    authenticated = Boolean(next);
+    loginGate.hidden = authenticated;
+    // Signing out invalidates the loaded posts in the main process, so the bar must stop naming
+    // posts the app can no longer touch.
+    if (signedOut) {
+      currentPostContext = null;
+      publishedContent = '';
+      publishedSubject = '';
+      currentMediaContext = null;
+      resetWorkspaceHistory();
+      window.dispatchEvent(new CustomEvent('nga:media-reset'));
+    }
+    if (authenticated) showPostSetupIfNeeded();
+    else hidePostSetup();
+    lockWorkspace();
+    updateStatusbar();
+    if (reason) setStatus(reason);
+  }
+
+  function showAuthChecking() {
+    authenticated = false;
+    postSetupGate.hidden = true;
+    loginGate.hidden = false;
+    loginGate.classList.add('is-checking');
+    loginGate.setAttribute('aria-busy', 'true');
+    loginGateTitle.textContent = '正在检查 NGA 登录状态';
+    loginGateMessage.textContent = '正在向 NGA 验证当前登录状态，请稍候…';
+    loginGateButton.hidden = true;
+    lockWorkspace();
+    updateStatusbar();
+  }
+
+  function finishAuthChecking() {
+    loginGate.classList.remove('is-checking');
+    loginGate.removeAttribute('aria-busy');
+    loginGateTitle.textContent = '需要登录 NGA';
+    loginGateMessage.innerHTML = '登录后才能使用版头编辑、预览和图片管理功能。<br>单击下面的按钮会打开 NGA 网页，登录完成后关闭网页即可。';
+    loginGateButton.hidden = false;
   }
 
   async function init() {
+    if (!window.__NGA_INITIAL_AUTH_RESULT) showAuthChecking();
+    const authPromise = window.__NGA_INITIAL_AUTH_PROMISE || refreshAuthStatus();
     initMainResize();
+    initWorkbenchResize();
     initResourceHoverPreview();
     initResourceTooltip();
     initImageSlotDrop();
+    initFileDropGuard();
     initResourceContextMenu();
     initResourceEditing();
     initResourceSorting();
     initEditorTabs();
-    editor = createEditorAdapter(sourceHost, { onChange: scheduleLiveUpdates, onSelectionChange: syncResourceFromSelection, onModEnter: render });
-    await refreshAuthStatus();
-    await window.bbcodePreview.getPaths();
-    window.bbcodePreview.onMediaContent(function (content) { currentPostContext = currentPostContext ? { ...currentPostContext, content } : currentPostContext; setSourceValue(content); renderImmediately(); });
+    initBbcodeUndoRouting();
+    initEditContextMenus();
+    hydrateIcons(document);
+    const auth = await authPromise;
+    window.bbcodePreview.onMediaContent(function (context) {
+      const content = typeof context === 'string' ? context : context?.content;
+      if (!content) return;
+      // Compare with the published baseline, not the live editor text. A title-only image save
+      // must not erase an unrelated, still-unpublished banner body draft from the same post.
+      const bodyChanged = content !== publishedContent;
+      const subjectCommitted = Boolean(context && typeof context === 'object' && context.subjectCommitted);
+      const draftSubject = !subjectCommitted && editableBannerPost() ? currentPostContext.subject : undefined;
+      currentPostContext = currentPostContext ? { ...currentPostContext, ...(typeof context === 'object' ? context : {}), content } : currentPostContext;
+      if (draftSubject !== undefined && currentPostContext) currentPostContext = { ...currentPostContext, subject: draftSubject, ...(isTopicPost(currentPostContext) ? { threadSubject: draftSubject } : {}) };
+      if (subjectCommitted && currentPostContext) publishedSubject = String(currentPostContext.subject || '');
+      publishedContent = content;
+      if (bodyChanged) {
+        setSourceValue(content);
+        resetWorkspaceHistory();
+      } else if (subjectCommitted) {
+        subjectUndoStack.length = 0;
+        subjectRedoStack.length = 0;
+      }
+      updateStatusbar();
+      renderImmediately();
+    });
     window.__NGA_REMOTE_ATTACH_BASE = ATTACH_BASE;
     if (window.commonui) {
       window.commonui.getAttachBase = function () { return ATTACH_BASE; };
     }
     updateResourceList('');
-    setStatus('准备就绪');
+    window.bbcodePreview.onAuthState((state) => setAuthenticated(state?.loggedIn, state?.loggedIn ? '登录成功，可以开始编辑' : '请先登录 NGA'));
+    window.bbcodePreview.onLoginSuccess(() => setAuthenticated(true, '登录成功，可以关闭登录窗口'));
+    window.addEventListener('nga:media-post-state', (event) => { currentMediaContext = mediaContextWithBannerSubject(event.detail?.context || null); updateStatusbar(); });
+    window.addEventListener('nga:media-subject-saved', (event) => {
+      const context = loadedPost(event.detail?.context);
+      if (!context || !currentPostContext || Number(context.tid) !== Number(currentPostContext.tid)) return;
+      let subjectWasSaved = false;
+      if (Number(context.pid || 0) === 0) {
+        currentPostContext = { ...currentPostContext, threadSubject: context.subject, ...(isTopicPost(currentPostContext) ? { subject: context.subject } : {}) };
+        subjectWasSaved = isTopicPost(currentPostContext);
+      } else if (Number(context.pid) === Number(currentPostContext.pid)) {
+        currentPostContext = { ...currentPostContext, subject: context.subject };
+        subjectWasSaved = true;
+      }
+      if (subjectWasSaved) {
+        publishedSubject = String(currentPostContext.subject || '');
+        subjectUndoStack.length = 0;
+        subjectRedoStack.length = 0;
+      }
+      currentMediaContext = mediaContextWithBannerSubject(currentMediaContext);
+      updateStatusbar();
+    });
+    // The image panel and any other component report through here rather than printing their own
+    // status line, so all feedback shows up in one place.
+    window.addEventListener('nga:status', (event) => setStatus(event.detail?.message, event.detail?.error));
+    window.addEventListener('nga:operation-notice', (event) => showOperationNotice(event.detail || {}));
+    window.addEventListener('nga:open-post-setup', openPostSetup);
+    mainPostStatus.addEventListener('click', openPostSetup);
+    mediaPostStatus.addEventListener('click', openPostSetup);
+    changePostButton.addEventListener('click', openPostSetup);
+    bannerSubjectDisplay.addEventListener('click', beginBannerSubjectEdit);
+    bannerSubjectInput.addEventListener('input', () => {
+      bannerSubjectInput.removeAttribute('aria-invalid');
+    });
+    bannerSubjectInput.addEventListener('blur', () => commitBannerSubjectEdit());
+    bannerSubjectInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); commitBannerSubjectEdit(); }
+      else if (event.key === 'Escape') { event.preventDefault(); cancelBannerSubjectEdit(); }
+    });
+    setTopicPinButton.addEventListener('click', openTopicPinDialog);
+    topicPinForm.addEventListener('submit', submitTopicPin);
+    topicPinCancel.addEventListener('click', closeTopicPinDialog);
+    topicPinDialog.addEventListener('pointerdown', (event) => { if (event.target === topicPinDialog) closeTopicPinDialog(); });
+    postSetupCancel.addEventListener('click', hidePostSetup);
+    loginStatus.addEventListener('click', openLogin);
+    loginGateButton.addEventListener('click', openLogin);
+    postSetupForm.addEventListener('submit', submitPostSetup);
+    postSetupBannerUrl.addEventListener('input', () => schedulePostSetupInspect('banner'));
+    postSetupImageUrl.addEventListener('input', () => schedulePostSetupInspect('image'));
+    postSetupBannerUrl.addEventListener('blur', () => inspectPostSetupUrl('banner', { applyDefault: true }));
+    postSetupImageUrl.addEventListener('blur', () => inspectPostSetupUrl('image'));
+    errorStatus.addEventListener('click', toggleErrorDetails);
+    errorDetailsClose.addEventListener('click', () => closeErrorDetails(true));
+    errorDetailsList.addEventListener('click', (event) => {
+      const runtimeItem = event.target.closest('[data-runtime-error]');
+      if (runtimeItem) { closeErrorDetails(); return; }
+      const errorButton = event.target.closest('[data-error-id]');
+      if (!errorButton) return;
+      const issue = currentModel?.diagnostics.find((item) => item.id === errorButton.dataset.errorId);
+      closeErrorDetails();
+      advancedModeTab.click();
+      if (issue && Number.isInteger(issue.from) && Number.isInteger(issue.to)) locateCodeRange(issue.from, issue.to);
+      else resourceList.querySelector('.resource-error')?.focus();
+    });
+    document.addEventListener('pointerdown', (event) => {
+      if (!errorDetailsPopover.hidden && !errorDetailsPopover.contains(event.target) && !errorStatus.contains(event.target)) closeErrorDetails();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !errorDetailsPopover.hidden) { event.preventDefault(); closeErrorDetails(true); }
+      else if (event.key === 'Escape' && !topicPinDialog.hidden && !pinning) { event.preventDefault(); closeTopicPinDialog(); }
+    });
+    window.bbcodePreview.onMenuAction((action) => {
+      if (action === 'setup-posts') openPostSetup();
+      else if (action === 'publish') savePostButton.click();
+      else if (action === 'reimport') reimportPostButton.click();
+      else if (action === 'reload-media') window.dispatchEvent(new CustomEvent('nga:refresh-media-post'));
+      else if (action === 'set-topic-pin') setTopicPinButton.click();
+      else if (action === 'mode-simple') simpleModeTab.click();
+      else if (action === 'mode-advanced') advancedModeTab.click();
+      else if (action === 'mode-code') codeModeTab.click();
+      else if (action === 'editor-undo') void restoreWorkspaceHistory('undo');
+      else if (action === 'editor-redo') void restoreWorkspaceHistory('redo');
+      else if (action === 'editor-cut' || action === 'editor-copy' || action === 'editor-paste' || action === 'editor-select-all') runEditorContextAction(action);
+      else if (action === 'create-media-floor') window.dispatchEvent(new CustomEvent('nga:create-media-floor'));
+    });
+    // startup-gate loads image-manager.js after this bundle. Keep the one bootstrap overlay in
+    // place until that script is installed too, then reveal a fully interactive destination.
+    window.__NGA_FINISH_BOOTSTRAP = (initialAuth = auth) => {
+      if (window.__NGA_APP_READY) return;
+      finishAuthChecking();
+      setAuthenticated(initialAuth.loggedIn);
+      if (initialAuth.loggedIn) setStatus('准备就绪');
+      window.__NGA_APP_READY = true;
+    };
   }
 
   function initEditorTabs() {
-    const tabs = [codeModeTab, advancedModeTab];
+    const tabs = [simpleModeTab, advancedModeTab, codeModeTab];
     function activate(tab) {
-      const codeActive = tab === codeModeTab;
-      codeModeTab.classList.toggle('is-active', codeActive);
-      advancedModeTab.classList.toggle('is-active', !codeActive);
-      codeModeTab.setAttribute('aria-selected', String(codeActive));
-      advancedModeTab.setAttribute('aria-selected', String(!codeActive));
+      const codeActive = tab === codeModeTab, simpleActive = tab === simpleModeTab;
+      tabs.forEach(function (candidate) { const active = candidate === tab; candidate.classList.toggle('is-active', active); candidate.setAttribute('aria-selected', String(active)); });
       codeModePanel.hidden = !codeActive;
-      advancedModePanel.hidden = codeActive;
-      if (codeActive) requestAnimationFrame(function () { editor?.layout(); editor?.focus(); });
+      simpleModePanel.hidden = !simpleActive;
+      advancedModePanel.hidden = codeActive || simpleActive;
+      resourceTools.hidden = codeActive || simpleActive;
+      workbenchPane.classList.toggle('is-code-mode', codeActive);
+      if (simpleActive && simpleNeedsRender) rebuildSimpleMode();
+      if (!simpleActive && !codeActive && advancedNeedsRender) rebuildResourceTree();
+      if (codeActive) {
+        ensureEditor();
+        requestAnimationFrame(function () { editor?.layout(); editor?.focus(); });
+      }
     }
     tabs.forEach(function (tab, index) {
       tab.addEventListener('click', function () { activate(tab); });
@@ -136,9 +965,10 @@ import {deriveResourceBindings} from './banner-model-view.js';
   async function refreshAuthStatus() {
     try {
       const result = await window.bbcodePreview.authStatus();
-      postStatus.textContent = result.loggedIn ? 'NGA 已登录' : 'NGA 未登录';
+      return result;
     } catch (error) {
-      postStatus.textContent = '登录状态检查失败：' + error.message;
+      setStatus('登录状态检查失败：' + error.message, true);
+      return { loggedIn: false };
     }
   }
 
@@ -146,52 +976,211 @@ import {deriveResourceBindings} from './banner-model-view.js';
     setStatus('正在打开 NGA 登录窗口...');
     try {
       const loggedIn = await window.bbcodePreview.openLogin();
-      postStatus.textContent = loggedIn ? 'NGA 已登录' : '未检测到登录态';
       setStatus(loggedIn ? '登录成功' : '登录窗口已关闭，未检测到登录态', !loggedIn);
     } catch (error) {
       setStatus('登录失败：' + error.message, true);
     }
   }
 
+  function hasUnpublishedEdits() {
+    if (!currentPostContext) return false;
+    return getSourceText() !== publishedContent || String(currentPostContext.subject || '') !== publishedSubject;
+  }
+
+  // Publish is only meaningful when there is a loaded post and the editor text actually differs
+  // from what was imported. Re-import stays available as the way back to the authoritative source.
+  function updatePublishState() {
+    const unpublished = hasUnpublishedEdits();
+    savePostButton.disabled = publishing || !currentPostContext || !unpublished;
+    reimportPostButton.disabled = publishing || !currentPostContext;
+    setTopicPinButton.disabled = publishing || pinning || !isTopicPost(currentPostContext);
+    setTopicPinButton.title = currentPostContext && !isTopicPost(currentPostContext) ? '回复帖不能设置置顶' : '设置置顶';
+    unpublishedStatus.textContent = '待发布修改：' + (unpublished ? '有' : '无');
+    unpublishedStatus.classList.toggle('has-changes', unpublished);
+  }
+
+  // Importing an empty address unloads the workspace: pending image-post saves are flushed, the
+  // editor's unpublished text is intentionally discarded, and every panel returns to its
+  // freshly-launched state.
+  async function unloadWorkspace() {
+    if (hasUnpublishedEdits() && !confirm('编辑器里有还没发布的改动，关闭后会丢失。确定继续吗？')) return;
+    setStatus('正在关闭帖子…');
+    try {
+      await window.bbcodePreview.unloadPost();
+    } catch (error) {
+      setStatus('关闭帖子失败：' + error.message, true);
+      return;
+    }
+    cancelPendingUpdates();
+    currentPostContext = null;
+    publishedContent = '';
+    publishedSubject = '';
+    currentMediaContext = null;
+    selectedResourceId = '';
+    // Sticky, so leaving it set would stop a re-import of the same post from reloading the gallery.
+    appliedDefaultMediaPostUrl = '';
+    postUrlInput.value = '';
+    setSourceValue('');
+    resetWorkspaceHistory();
+    renderImmediately();
+    window.dispatchEvent(new CustomEvent('nga:media-reset'));
+    setStatus('已关闭帖子');
+  }
+
+  async function importBannerPost(postUrl) {
+    setStatus('正在打开帖子…');
+    const result = await window.bbcodePreview.loadPost(postUrl);
+    currentPostContext = result.context;
+    publishedContent = currentPostContext.content || '';
+    publishedSubject = String(currentPostContext.subject || '');
+    window.dispatchEvent(new CustomEvent('nga:banner-subject-saved', { detail: { context: { tid: currentPostContext.tid, pid: currentPostContext.pid, subject: currentPostContext.subject, threadSubject: currentPostContext.threadSubject } } }));
+    updateStatusbar();
+    setSourceValue(currentPostContext.content || '');
+    resetWorkspaceHistory();
+    const openedMessage = '已打开版头帖：' + postDisplayName(currentPostContext);
+    setStatus(openedMessage);
+    showOperationNotice({ outcome: 'success', phase: 'load-banner', message: openedMessage });
+    renderImmediately();
+    return result;
+  }
+
   async function loadPostFromUrl() {
     const postUrl = postUrlInput.value.trim();
     if (!postUrl) {
-      setStatus('请输入帖子链接', true);
+      if (!currentPostContext && !currentMediaContext) {
+        setStatus('请输入帖子链接', true);
+        return;
+      }
+      await unloadWorkspace();
       return;
     }
-    setStatus('正在导入帖子...');
     try {
-      const result = await window.bbcodePreview.loadPost(postUrl);
-      currentPostContext = result.context;
-      setSourceValue(currentPostContext.content || '');
-      postStatus.textContent = '已导入 tid=' + currentPostContext.tid + ', pid=' + currentPostContext.pid;
-      setStatus('已导入帖子：' + (currentPostContext.subject || '(无标题)'));
-      renderImmediately();
+      await importBannerPost(postUrl);
     } catch (error) {
-      setStatus('导入帖子失败：' + error.message, true);
+      setStatus('打开帖子失败：' + error.message, true);
+    }
+  }
+
+  async function submitPostSetup(event) {
+    event.preventDefault();
+    const bannerUrl = postSetupFieldUrl('banner');
+    if (!bannerUrl) {
+      setPostSetupFieldStatus('banner', 'error', '请填写版头帖地址。');
+      postSetupBannerUrl.focus();
+      updatePostSetupSubmitState();
+      return;
+    }
+    postSetupSubmit.disabled = true;
+    await inspectPostSetupUrl('banner');
+    if (!postSetupChecks.banner.ok || postSetupChecks.banner.url !== postSetupFieldUrl('banner')) {
+      postSetupBannerUrl.focus();
+      updatePostSetupSubmitState();
+      return;
+    }
+    const nextImageUrl = postSetupFieldUrl('image');
+    if (nextImageUrl) await inspectPostSetupUrl('image');
+    if (nextImageUrl && (!postSetupChecks.image.ok || postSetupChecks.image.url !== nextImageUrl)) {
+      postSetupImageUrl.focus();
+      updatePostSetupSubmitState();
+      return;
+    }
+    try {
+      postUrlInput.value = bannerUrl;
+      await importBannerPost(bannerUrl);
+    } catch (error) {
+      setPostSetupFieldStatus('banner', 'error', '无法打开这个版头帖：' + (error.message || '请检查地址后重试'));
+      postSetupChecks.banner.ok = false;
+      postSetupChecks.banner.failed = true;
+      postSetupBannerUrl.focus();
+      updatePostSetupSubmitState();
+      return;
+    }
+    hidePostSetup();
+    if (nextImageUrl) {
+      const imageInput = document.getElementById('imagePostUrl');
+      if (imageInput) imageInput.value = nextImageUrl;
+      appliedDefaultMediaPostUrl = nextImageUrl;
+      window.dispatchEvent(new CustomEvent('nga:default-media-post', { detail: { postUrl: nextImageUrl } }));
+    } else if (loadedPost(currentMediaContext)) {
+      // Clearing the optional image-post address while one is loaded detaches it.
+      try {
+        await window.bbcodePreview.unloadMediaPost();
+        currentMediaContext = null;
+        window.dispatchEvent(new CustomEvent('nga:media-reset'));
+        setStatus('已关闭图片资源帖');
+      } catch (error) {
+        setStatus('关闭图片资源帖失败：' + (error.message || '请重试'), true);
+      }
     }
   }
 
   async function saveCurrentPost() {
     if (!currentPostContext) {
-      setStatus('请先导入帖子', true);
+      setStatus('请先打开帖子', true);
       return;
     }
-    if (!confirm('确认发布当前 BBCode 到已导入的帖子？')) return;
-    setStatus('正在发布修改...');
+    if (publishing || !hasUnpublishedEdits()) return;
+    if (document.activeElement === bannerSubjectInput && !commitBannerSubjectEdit()) return;
+    if (!confirm('确认将当前正文和帖子标题发布到当前帖子？')) return;
+    const submittedContent = getSourceText();
+    const submittedSubject = String(currentPostContext.subject || '');
+    publishing = true;
+    savePostLabel.textContent = '发布中…';
+    updatePublishState();
+    setStatus('正在发布修改…');
+    showOperationNotice({ busy: true, phase: 'publish', message: '正在将当前内容发布到 NGA…' });
     try {
-      const result = await window.bbcodePreview.savePost(editor.getText());
+      const result = await window.bbcodePreview.savePost(submittedContent, submittedSubject);
+      const savedSubject = String(result.subject == null ? submittedSubject : result.subject);
+      publishedContent = submittedContent;
+      publishedSubject = savedSubject;
+      if (currentPostContext) {
+        const subjectChangedDuringPublish = String(currentPostContext.subject || '') !== submittedSubject;
+        currentPostContext = {
+          ...currentPostContext,
+          content: submittedContent,
+          ...(!subjectChangedDuringPublish ? { subject: savedSubject, threadSubject: isTopicPost(currentPostContext) ? savedSubject : currentPostContext.threadSubject } : {})
+        };
+        currentMediaContext = mediaContextWithBannerSubject(currentMediaContext);
+      }
+      window.dispatchEvent(new CustomEvent('nga:banner-subject-saved', { detail: { context: currentPostContext ? { tid: currentPostContext.tid, pid: currentPostContext.pid, subject: savedSubject, threadSubject: currentPostContext.threadSubject } : null } }));
+      savePostLabel.textContent = '已发布';
       setStatus(result.message || '发布成功');
-      postStatus.textContent = '发布成功 tid=' + currentPostContext.tid;
+      showOperationNotice({ outcome: 'success', phase: 'publish', message: result.message || '修改已发布' });
     } catch (error) {
       setStatus('发布失败：' + error.message, true);
+      showOperationNotice({ outcome: 'error', phase: 'publish', message: '发布失败：' + error.message });
+    } finally {
+      publishing = false;
+      updatePublishState();
+      setTimeout(() => { if (!publishing) savePostLabel.textContent = '发布修改'; }, 1200);
+    }
+  }
+
+  // Re-imports the currently loaded banner post from NGA, replacing any unsaved local edits.
+  async function reimportCurrentPost() {
+    if (document.activeElement === bannerSubjectInput && !commitBannerSubjectEdit()) return;
+    if (!currentPostContext) {
+      openPostSetup();
+      return;
+    }
+    const postUrl = currentPostContext.originalUrl;
+    if (!postUrl) {
+      setStatus('无法确定当前版头帖地址，请重新打开帖子', true);
+      return;
+    }
+    if (hasUnpublishedEdits() && !confirm('重新读取会丢弃尚未发布的修改。确定继续吗？')) return;
+    try {
+      await importBannerPost(postUrl);
+    } catch (error) {
+      setStatus('重新读取失败：' + error.message, true);
     }
   }
 
   async function loadSample() {
     try {
       setSourceValue(await window.bbcodePreview.readSample());
-      setStatus('已加载示例 BBCode');
+      setStatus('已加载示例内容');
       renderImmediately();
     } catch (error) {
       setStatus('加载示例失败：' + error.message, true);
@@ -200,31 +1189,120 @@ import {deriveResourceBindings} from './banner-model-view.js';
 
   function renderImmediately(viewState) {
     cancelPendingUpdates();
-    render(true, { force: true, version: updateVersion, text: editor.getText() });
+    void render(true, { force: true, version: updateVersion, text: getSourceText(), selectionHint: viewState?.selectionHint });
     restoreResourceViewState(viewState);
   }
 
-  function render(rebuildCatalog, scheduled) {
-    const txt = scheduled?.text ?? editor.getText();
+  async function render(rebuildCatalog, scheduled) {
+    const txt = scheduled?.text ?? getSourceText();
+    sourceText = txt;
     const version = scheduled?.version ?? updateVersion;
     if (version !== updateVersion) return;
-    if (rebuildCatalog !== false) updateResourceList(txt);
+    if (rebuildCatalog !== false) updateResourceList(txt, scheduled?.selectionHint);
     const fingerprint = hashText(txt);
-    if (!scheduled?.force && fingerprint === previewFingerprint) { setStatus('资源已更新，预览内容未变化'); return; }
+    if (!scheduled?.force && fingerprint === previewFingerprint) { setStatus('内容已更新，预览没有变化'); return; }
+    const renderSequence = ++previewRenderSequence;
+    let candidate = null;
     try {
-      if (!previewStaging) { previewStaging=document.createElement('div'); previewStaging.className='ubbcode preview-content preview-staging'; previewStaging.hidden=true; previewStaging.setAttribute('aria-hidden','true'); preview.parentNode.appendChild(previewStaging); }
-      previewStaging.replaceChildren();
-      renderWithOriginalParser(txt, previewStaging);
-      if (version !== updateVersion) { previewStaging.replaceChildren(); return; }
-      preview.replaceChildren(...Array.from(previewStaging.childNodes)); previewFingerprint=fingerprint;
-      const hints=currentModel?.diagnostics.length; setStatus(hints?'预览已更新，资源提示 '+hints+' 项':'已使用 NGA 原解析器渲染',Boolean(hints));
-    } catch(error) { previewStaging?.replaceChildren(); const node=document.createElement('div');node.className='render-error';node.textContent=error.stack||error.message;preview.replaceChildren(node);setStatus('NGA 原解析器失败：'+error.message,true); }
+      candidate = renderWithOriginalParser(txt, renderSequence);
+      // randomblock's native resize queue runs 50 ms after its child parser finishes. Keep the
+      // candidate attached and measurable until that queue has settled, without exposing a half
+      // rendered revision to the user.
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      if (version !== updateVersion || renderSequence !== previewRenderSequence) return;
+      const saved = window.ubbcode.bbscodeConvArgsSave && window.ubbcode.bbscodeConvArgsSave[candidate.argsId];
+      if (!saved) throw new Error('NGA 渲染上下文丢失');
+      const obsoleteArgsIds = collectPreviewArgs(preview, committedPreviewArgsIds);
+      preview.replaceChildren(...Array.from(candidate.target.childNodes));
+      saved.c = preview;
+      saved.maxWidthO = document.getElementById('previewHost');
+      releasePreviewArgs(obsoleteArgsIds);
+      committedPreviewArgsIds = new Set(candidate.argsIds);
+      candidate.committed = true;
+      previewFingerprint=fingerprint;
+      const hints=currentModel?.diagnostics.length; setStatus(hints?'预览已更新，资源提示 '+hints+' 项':'已按 NGA 的显示效果重新渲染',Boolean(hints));
+    } catch(error) {
+      if (version === updateVersion && renderSequence === previewRenderSequence) setStatus('NGA 渲染失败：'+error.message,true);
+    } finally {
+      if (candidate) {
+        const abandonedArgsIds = candidate.committed ? [] : collectPreviewArgs(candidate.target, candidate.argsIds);
+        candidate.target.remove();
+        releasePreviewArgs(abandonedArgsIds);
+      }
+      if (window.ubbcode) window.ubbcode.regexplock = 0;
+    }
   }
-  function renderWithOriginalParser(txt, target) {
-    if (!window.ubbcode || typeof window.ubbcode.bbsCode !== 'function') throw new Error('ubbcode.bbsCode 不可用');
+
+  function collectPreviewArgs(root, explicitIds) {
+    const ids = new Set(explicitIds || []);
+    const saved = window.ubbcode?.bbscodeConvArgsSave;
+    if (!root || !saved) return ids;
+    Object.entries(saved).forEach(function ([argsId, args]) {
+      const container = args && args.c;
+      if (container === root || (container instanceof Node && root.contains(container))) ids.add(argsId);
+    });
+    return ids;
+  }
+
+  function releasePreviewArgs(argsIds) {
+    if (!argsIds || !window.ubbcode?.bbscodeConvArgsSave) return;
+    const ids = typeof argsIds === 'string' ? [argsIds] : argsIds;
+    for (const argsId of ids) if (argsId) delete window.ubbcode.bbscodeConvArgsSave[argsId];
+  }
+
+  function createPreviewCandidate(renderSequence) {
+    const target = document.createElement('div');
+    const argsId = 'previewRender' + renderSequence;
+    target.id = argsId;
+    target.className = 'ubbcode preview-content preview-candidate';
+    const width = Math.max(900, Math.round(preview.getBoundingClientRect().width || document.getElementById('previewHost').clientWidth || 900));
+    Object.assign(target.style, { position: 'fixed', left: '-100000px', top: '0', width: width + 'px', visibility: 'hidden', pointerEvents: 'none' });
+    document.body.appendChild(target);
+    return { target, argsId };
+  }
+
+  function hydrateRandomBlocks(target, argsId, source) {
+    const maximum = (String(source).match(/\[randomblock\]/gi) || []).length + 1;
+    let hydrated = 0;
+    for (;;) {
+      const marker = target.querySelector('img.x[src="about:blank"][onerror*="collapse.loadr"]');
+      if (!marker) return;
+      if (++hydrated > maximum) throw new Error('randomblock 初始化超出预期次数');
+      const container = marker.previousSibling;
+      marker.onerror = null;
+      marker.removeAttribute('onerror');
+      if (!container || !window.ubbcode.collapse || typeof window.ubbcode.collapse.loadr !== 'function') throw new Error('randomblock 初始化节点缺失');
+      window.ubbcode.collapse.loadr(container, argsId);
+      marker.remove();
+    }
+  }
+
+  function renderWithOriginalParser(txt, renderSequence) {
+    if (!window.ubbcode || typeof window.ubbcode.bbsCode !== 'function') throw new Error('NGA 渲染组件未就绪，请稍后重试');
     if (window.__NGA_PATCH_UBBCODE_ATTACH) window.__NGA_PATCH_UBBCODE_ATTACH();
-    const args={c:target,txt:txt.replace(/\r?\n/g,'<br/>'),opt:4|1|16|32768,noImg:0,fId:0,inTopImg:[0,0],isSig:0,isLesser:true,maxWidthO:document.getElementById('previewHost')};
-    measurePerf('nga.bbsCode',()=>window.ubbcode.bbsCode(args),{length:txt.length});
+    // bbsCode is synchronous. Seeing its lock at a later task boundary means an earlier exception
+    // leaked it; waiting cannot recover that state and only creates an endless retry loop.
+    if (window.ubbcode.regexplock) window.ubbcode.regexplock = 0;
+    const candidate = createPreviewCandidate(renderSequence);
+    const previousArgsIds = new Set(Object.keys(window.ubbcode.bbscodeConvArgsSave || {}));
+    // 本地编辑器预览不能伪装成 NGA 置顶帖：opt 的 16 位会在原始解析器中
+    // 累计图片体积/像素并把超限图片替换为 about:blank。
+    const args={c:candidate.target,txt:txt.replace(/\r?\n/g,'<br/>'),opt:4|1|32768,noImg:0,fId:0,isSig:0,isLesser:true,maxWidthO:candidate.target};
+    try {
+      measurePerf('nga.bbsCode',()=>{ window.ubbcode.bbsCode(args); hydrateRandomBlocks(candidate.target, candidate.argsId, txt); },{length:txt.length});
+      candidate.argsIds = new Set(Object.keys(window.ubbcode.bbscodeConvArgsSave || {}).filter((argsId) => !previousArgsIds.has(argsId)));
+      candidate.argsIds.add(candidate.argsId);
+      return candidate;
+    } catch (error) {
+      candidate.argsIds = new Set(Object.keys(window.ubbcode.bbscodeConvArgsSave || {}).filter((argsId) => !previousArgsIds.has(argsId)));
+      candidate.argsIds.add(candidate.argsId);
+      const failedArgsIds = collectPreviewArgs(candidate.target, candidate.argsIds);
+      candidate.target.remove();
+      releasePreviewArgs(failedArgsIds);
+      throw error;
+    } finally {
+      window.ubbcode.regexplock = 0;
+    }
   }
 
   function initMainResize() {
@@ -240,13 +1318,12 @@ import {deriveResourceBindings} from './banner-model-view.js';
     window.addEventListener('mousemove', function (event) {
       if (!dragging) return;
       const rect = appShell.getBoundingClientRect();
-      const globalBar = appShell.querySelector('.global-bar');
-      const globalHeight = globalBar ? globalBar.getBoundingClientRect().height : 40;
+      const statusbarHeight = document.getElementById('statusbar')?.getBoundingClientRect().height || 24;
       const separatorHeight = mainResizer.getBoundingClientRect().height || 5;
-      const available = Math.max(440, rect.height - globalHeight - separatorHeight);
-      const previewHeight = Math.min(Math.max(event.clientY - rect.top - globalHeight, 220), available - 220);
+      const available = Math.max(440, rect.height - statusbarHeight - separatorHeight);
+      const previewHeight = Math.min(Math.max(event.clientY - rect.top, 220), available - 220);
       const workbenchHeight = Math.max(220, available - previewHeight);
-      appShell.style.gridTemplateRows = globalHeight + 'px ' + previewHeight + 'px ' + separatorHeight + 'px ' + workbenchHeight + 'px';
+      appShell.style.gridTemplateRows = previewHeight + 'px ' + separatorHeight + 'px ' + workbenchHeight + 'px ' + statusbarHeight + 'px';
     });
 
     window.addEventListener('mouseup', function () {
@@ -256,9 +1333,80 @@ import {deriveResourceBindings} from './banner-model-view.js';
     });
   }
 
+  function initWorkbenchResize() {
+    if (!workbenchPane || !workbenchSeparator) return;
+    let ratio = Number.parseFloat(localStorage.getItem(WORKBENCH_SPLIT_KEY));
+    if (!Number.isFinite(ratio) || ratio < 0.2 || ratio > 0.8) ratio = 0.6;
+    let dragging = false;
+    let frame = 0;
+    const stacked = () => window.matchMedia('(max-width: 1000px)').matches;
+
+    function applyRatio(next, persist = false) {
+      ratio = Math.min(0.8, Math.max(0.2, Number(next) || 0.6));
+      const rect = workbenchPane.getBoundingClientRect();
+      const toolbarHeight = workbenchPane.querySelector('.main-toolbar')?.getBoundingClientRect().height || 30;
+      const separatorSize = 6;
+      if (stacked()) {
+        const available = Math.max(440, rect.height - toolbarHeight - separatorSize);
+        const editorSize = Math.min(Math.max(available * ratio, 220), available - 220);
+        workbenchPane.style.gridTemplateColumns = '1fr';
+        workbenchPane.style.gridTemplateRows = toolbarHeight + 'px ' + editorSize + 'px ' + separatorSize + 'px minmax(220px,1fr)';
+        workbenchSeparator.setAttribute('aria-orientation', 'horizontal');
+      } else {
+        const available = Math.max(620, rect.width - separatorSize);
+        const editorSize = Math.min(Math.max(available * ratio, 320), available - 300);
+        workbenchPane.style.gridTemplateRows = 'auto minmax(0,1fr)';
+        workbenchPane.style.gridTemplateColumns = editorSize + 'px ' + separatorSize + 'px minmax(300px,1fr)';
+        workbenchSeparator.setAttribute('aria-orientation', 'vertical');
+      }
+      workbenchSeparator.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+      if (persist) localStorage.setItem(WORKBENCH_SPLIT_KEY, String(ratio));
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => editor?.layout());
+    }
+
+    function ratioFromPointer(event) {
+      const rect = workbenchPane.getBoundingClientRect();
+      const toolbarHeight = workbenchPane.querySelector('.main-toolbar')?.getBoundingClientRect().height || 30;
+      return stacked()
+        ? (event.clientY - rect.top - toolbarHeight) / Math.max(1, rect.height - toolbarHeight)
+        : (event.clientX - rect.left) / Math.max(1, rect.width);
+    }
+
+    workbenchSeparator.addEventListener('pointerdown', (event) => {
+      dragging = true;
+      workbenchSeparator.setPointerCapture(event.pointerId);
+      document.body.classList.add('resizing-workbench');
+      event.preventDefault();
+    });
+    workbenchSeparator.addEventListener('pointermove', (event) => {
+      if (!dragging) return;
+      applyRatio(ratioFromPointer(event));
+    });
+    function stopDragging(event) {
+      if (!dragging) return;
+      dragging = false;
+      if (event?.pointerId != null && workbenchSeparator.hasPointerCapture(event.pointerId)) workbenchSeparator.releasePointerCapture(event.pointerId);
+      document.body.classList.remove('resizing-workbench');
+      applyRatio(ratio, true);
+    }
+    workbenchSeparator.addEventListener('pointerup', stopDragging);
+    workbenchSeparator.addEventListener('pointercancel', stopDragging);
+    workbenchSeparator.addEventListener('keydown', (event) => {
+      const vertical = !stacked();
+      const decrease = vertical ? event.key === 'ArrowLeft' : event.key === 'ArrowUp';
+      const increase = vertical ? event.key === 'ArrowRight' : event.key === 'ArrowDown';
+      if (!decrease && !increase) return;
+      event.preventDefault();
+      applyRatio(ratio + (increase ? 0.02 : -0.02), true);
+    });
+    window.addEventListener('resize', () => applyRatio(ratio));
+    applyRatio(ratio);
+  }
+
 
   function initResourceHoverPreview() {
-    if (!resourceList || !resourceHoverPreview) return;
+    if (!resourceList || !advancedModePanel || !resourceHoverPreview) return;
     const previewImage = resourceHoverPreview.querySelector('img');
     let activeLink = null;
 
@@ -276,21 +1424,22 @@ import {deriveResourceBindings} from './banner-model-view.js';
 
     previewImage.addEventListener('error', hidePreview);
 
-    resourceList.addEventListener('mouseover', function (event) {
+    function isPreviewLink(link) { return link && (advancedModePanel.contains(link) || simpleModePanel.contains(link)); }
+    document.addEventListener('mouseover', function (event) {
       const link = event.target.closest('.resource-thumb-link');
-      if (!link || !resourceList.contains(link) || link === activeLink) return;
+      if (!isPreviewLink(link) || link === activeLink) return;
       activeLink = link;
       resourceHoverPreview.classList.remove('is-visible');
       previewImage.src = link.dataset.previewUrl || '';
     });
 
-    resourceList.addEventListener('mousemove', function (event) {
+    document.addEventListener('mousemove', function (event) {
       const link = event.target.closest('.resource-thumb-link');
-      if (!link || !resourceList.contains(link) || !resourceHoverPreview.classList.contains('is-visible')) return;
+      if (!isPreviewLink(link) || !resourceHoverPreview.classList.contains('is-visible')) return;
       positionResourceHoverPreview(link);
     });
 
-    resourceList.addEventListener('mouseout', function (event) {
+    document.addEventListener('mouseout', function (event) {
       const link = event.target.closest('.resource-thumb-link');
       if (!link || link.contains(event.relatedTarget)) return;
       hidePreview();
@@ -300,32 +1449,27 @@ import {deriveResourceBindings} from './banner-model-view.js';
   }
 
   function positionResourceHoverPreview(anchor) {
-    const gap = 12;
-    const margin = 12;
-    const resourceRect = resourceList.getBoundingClientRect();
-    const anchorRect = anchor.getBoundingClientRect();
-    const previewRect = resourceHoverPreview.getBoundingClientRect();
-    const width = previewRect.width;
-    const height = previewRect.height;
-    const leftSpace = resourceRect.left - margin - gap;
-    const rightSpace = window.innerWidth - resourceRect.right - margin - gap;
+    const gap=12, margin=12;
+    const anchorRect=anchor.getBoundingClientRect(), previewRect=resourceHoverPreview.getBoundingClientRect();
+    const width=previewRect.width, height=previewRect.height;
+    const leftSpace=anchorRect.left-margin-gap, rightSpace=window.innerWidth-anchorRect.right-margin-gap;
     let left;
-
-    if (leftSpace >= width || leftSpace >= rightSpace) {
-      left = resourceRect.left - width - gap;
-    } else {
-      left = resourceRect.right + gap;
+    if(rightSpace>=width) left=anchorRect.right+gap;
+    else if(leftSpace>=width) left=anchorRect.left-width-gap;
+    else if(rightSpace>=leftSpace) left=Math.max(anchorRect.right+gap,margin);
+    else left=Math.min(anchorRect.left-width-gap,window.innerWidth-width-margin);
+    left=Math.max(margin,Math.min(left,window.innerWidth-width-margin));
+    // If clamping would overlap the hovered image, move to the side with more room.
+    const overlapsAnchor=left<anchorRect.right+gap&&left+width>anchorRect.left-gap;
+    if(overlapsAnchor){
+      const rightCandidate=anchorRect.right+gap, leftCandidate=anchorRect.left-width-gap;
+      if(rightSpace>=leftSpace&&rightCandidate+width<=window.innerWidth-margin) left=rightCandidate;
+      else if(leftCandidate>=margin) left=leftCandidate;
     }
-
-    if (left < margin) left = margin;
-    if (left + width > window.innerWidth - margin) left = window.innerWidth - width - margin;
-
-    let top = anchorRect.top + (anchorRect.height / 2) - (height / 2);
-    if (top < margin) top = margin;
-    if (top + height > window.innerHeight - margin) top = window.innerHeight - height - margin;
-
-    resourceHoverPreview.style.left = left + 'px';
-    resourceHoverPreview.style.top = top + 'px';
+    let top=anchorRect.top+(anchorRect.height-height)/2;
+    top=Math.max(margin,Math.min(top,window.innerHeight-height-margin));
+    resourceHoverPreview.style.left=left+'px';
+    resourceHoverPreview.style.top=top+'px';
   }
 
   function initResourceEditing() {
@@ -354,6 +1498,17 @@ import {deriveResourceBindings} from './banner-model-view.js';
       if (!control || !advancedModePanel.contains(control)) return;
       applyResourceEdit(control);
     });
+    simpleModePanel.addEventListener('click', function (event) {
+      const action = event.target.closest('[data-resource-action]');
+      if (!action || !simpleModePanel.contains(action)) return;
+      event.preventDefault();
+      const start=Number(action.dataset.start), end=Number(action.dataset.end);
+      if (Number.isFinite(start) && Number.isFinite(end)) applyReplacements([{start,end,value:action.dataset.value||'',expected:action.dataset.expected}]);
+    });
+    simpleModePanel.addEventListener('change', function (event) {
+      const control=event.target.closest('[data-edit-kind]');
+      if (control && simpleModePanel.contains(control)) applyResourceEdit(control);
+    });
   }
 
   function applyResourceEdit(control) {
@@ -369,10 +1524,17 @@ import {deriveResourceBindings} from './banner-model-view.js';
       return;
     }
 
-    if (kind === 'color') {
-      const alphaControl = control.parentNode && control.parentNode.querySelector('[data-color-alpha]');
-      const alpha = alphaControl ? alphaControl.value : (control.dataset.alpha || '');
-      nextValue = nextValue + normalizeAlpha(alpha);
+    if (kind === 'color-alpha') {
+      const alpha = control.dataset.alpha || 'ff';
+      nextValue += normalizeAlpha(alpha);
+    } else if (kind === 'color-alpha-range') {
+      const alpha = Math.round(Math.max(0, Math.min(100, Number(control.value) || 0)) * 255 / 100).toString(16).padStart(2, '0');
+      const hexInput = control.closest('.color-edit')?.querySelector('[data-color-alpha-hex]');
+      const swatch = control.closest('.color-field')?.querySelector('[data-edit-kind="color-alpha"]');
+      const rgb = swatch?.value || '#000000';
+      if (hexInput) hexInput.value = rgb + alpha;
+      if (swatch) swatch.dataset.alpha = alpha;
+      nextValue = rgb + alpha;
     }
 
     const start = Number(control.dataset.start);
@@ -381,11 +1543,17 @@ import {deriveResourceBindings} from './banner-model-view.js';
     applyReplacements([{ start, end, value: nextValue, expected: control.dataset.expected }], captureResourceViewState(control));
   }
 
+  function currentSelectionHint() {
+    const resource=currentResourceBindings.find(item=>item.stableId===selectedResourceId);
+    const block=currentModel?.blocks.find(item=>item.logicalId===selectedSimpleBlockId);
+    return {resource:resource?{modelKind:resource.modelKind,logicalPath:(resource.logicalPath||[]).slice(),sourceStart:resource.range?.start}:null,simpleBlock:block?{logicalPath:block.logicalPath.slice(),sourceStart:block.sourceOccurrences[0]?.range?.start}:null};
+  }
+
   function captureResourceViewState(control) {
     const controlAnchor=control?control.closest('[data-resource-key]'):null;
     const treeAnchor=controlAnchor&&resourceList.contains(controlAnchor)?controlAnchor:resourceList.querySelector('[data-resource-id="'+cssEscape(selectedResourceId)+'"]');
     const listRect=resourceList.getBoundingClientRect(), anchorRect=treeAnchor?treeAnchor.getBoundingClientRect():null;
-    return {scrollTop:resourceList.scrollTop,inspectorScrollTop:resourceInspector.scrollTop,focusKey:control?control.dataset.focusKey||'':'',anchorKey:treeAnchor?treeAnchor.dataset.resourceKey||'':'',anchorOffset:anchorRect?anchorRect.top-listRect.top:null,selectionStart:control&&typeof control.selectionStart==='number'?control.selectionStart:null,selectionEnd:control&&typeof control.selectionEnd==='number'?control.selectionEnd:null};
+    return {scrollTop:resourceList.scrollTop,simpleScrollTop:simpleBlockList.scrollTop,inspectorScrollTop:resourceInspector.scrollTop,simpleInspectorScrollTop:simpleInspector.scrollTop,selectionHint:currentSelectionHint(),focusKey:control?control.dataset.focusKey||'':'',anchorKey:treeAnchor?treeAnchor.dataset.resourceKey||'':'',anchorOffset:anchorRect?anchorRect.top-listRect.top:null,selectionStart:control&&typeof control.selectionStart==='number'?control.selectionStart:null,selectionEnd:control&&typeof control.selectionEnd==='number'?control.selectionEnd:null};
   }
 
   function restoreResourceViewState(state) {
@@ -393,6 +1561,8 @@ import {deriveResourceBindings} from './banner-model-view.js';
     function restore() {
       resourceList.scrollTop = state.scrollTop || 0;
       resourceInspector.scrollTop = state.inspectorScrollTop || 0;
+      simpleBlockList.scrollTop = state.simpleScrollTop || 0;
+      simpleInspector.scrollTop = state.simpleInspectorScrollTop || 0;
       if (state.anchorKey && state.anchorOffset !== null) {
         const anchor = resourceList.querySelector('[data-resource-key="' + cssEscape(state.anchorKey) + '"]');
         if (anchor) {
@@ -426,17 +1596,122 @@ import {deriveResourceBindings} from './banner-model-view.js';
     }).join('');
   }
 
+  function getHistoryDirection(event) {
+    if (event.isComposing || event.altKey || !(event.metaKey || event.ctrlKey)) return '';
+    const key = event.key.toLowerCase();
+    if (key === 'z' && !event.shiftKey) return 'undo';
+    if (key === 'z' && event.shiftKey) return 'redo';
+    if (!event.metaKey && key === 'y' && !event.shiftKey) return 'redo';
+    return '';
+  }
+
+  function matchingSubjectHistoryEntry(direction) {
+    const stack = direction === 'redo' ? subjectRedoStack : subjectUndoStack;
+    const entry = stack[stack.length - 1];
+    return entry && entry.bodyVersion === bodyHistoryVersion() ? entry : null;
+  }
+
+  function canRestoreWorkspaceHistory(direction) {
+    if (matchingSubjectHistoryEntry(direction)) return true;
+    return Boolean(editor && (direction === 'redo' ? editor.canRedo() : editor.canUndo()));
+  }
+
+  async function restoreWorkspaceHistory(direction, viewState) {
+    if (workspaceHistoryBusy || !canRestoreWorkspaceHistory(direction)) return;
+    workspaceHistoryBusy = true;
+    const subjectEntry = matchingSubjectHistoryEntry(direction);
+    try {
+      if (subjectEntry) {
+        const from = direction === 'redo' ? subjectRedoStack : subjectUndoStack;
+        const to = direction === 'redo' ? subjectUndoStack : subjectRedoStack;
+        from.pop();
+        to.push(subjectEntry);
+        applyLocalBannerSubject(direction === 'redo' ? subjectEntry.after : subjectEntry.before);
+        showBannerSubjectDisplay(direction === 'redo' ? subjectEntry.after : subjectEntry.before);
+        setStatus(direction === 'redo' ? '已重做标题修改' : '已撤销标题修改');
+        return;
+      }
+      if (!editor) return;
+      suppressScheduledChange = true;
+      try { await (direction === 'redo' ? editor.redo() : editor.undo()); }
+      finally { suppressScheduledChange = false; }
+      renderImmediately(viewState);
+    } finally {
+      workspaceHistoryBusy = false;
+      updatePublishState();
+    }
+  }
+
+  function initBbcodeUndoRouting() {
+    document.addEventListener('keydown', function (event) {
+      const direction = getHistoryDirection(event);
+      if (!direction || !(event.target instanceof Element)) return;
+      if (event.target === bannerSubjectInput) return;
+      if (!editorPane.contains(event.target) && !sourceHost.contains(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void restoreWorkspaceHistory(direction, captureResourceViewState(event.target));
+    }, true);
+  }
+
+  function initEditContextMenus() {
+    document.addEventListener('contextmenu', function (event) {
+      if (!(event.target instanceof Element)) return;
+      const inSource = sourceHost.contains(event.target);
+      const nativeTarget = event.target.closest('input,textarea,[contenteditable="true"]');
+      const nativeInMonacoWidget = inSource && Boolean(event.target.closest('.find-widget,.rename-box,.monaco-inputbox'));
+      let kind = '';
+      let flags = {};
+      if (inSource && !nativeInMonacoWidget) {
+        const activeEditor = ensureEditor();
+        const hasSelection = Boolean(activeEditor.getSelectedText());
+        kind = 'editor';
+        flags = {
+          canUndo: activeEditor.canUndo(),
+          canRedo: activeEditor.canRedo(),
+          canCut: hasSelection,
+          canCopy: hasSelection,
+          canPaste: true,
+          canSelectAll: Boolean(activeEditor.getText())
+        };
+      } else if (nativeTarget && !nativeTarget.matches(':disabled') && !nativeTarget.readOnly) {
+        nativeTarget.focus({ preventScroll: true });
+        const start = Number.isInteger(nativeTarget.selectionStart) ? nativeTarget.selectionStart : 0;
+        const end = Number.isInteger(nativeTarget.selectionEnd) ? nativeTarget.selectionEnd : start;
+        const hasSelection = end > start;
+        kind = 'native';
+        flags = { canUndo: true, canRedo: true, canCut: hasSelection, canCopy: hasSelection, canPaste: true, canSelectAll: Boolean(nativeTarget.value || nativeTarget.textContent) };
+      }
+      if (!kind) return;
+      event.preventDefault();
+      event.stopPropagation();
+      window.bbcodePreview.showContextMenu({ kind, x: event.clientX, y: event.clientY, flags });
+    });
+  }
+
+  function runEditorContextAction(action) {
+    const activeEditor = ensureEditor();
+    if (action === 'editor-select-all') { activeEditor.selectAll(); return; }
+    if (action === 'editor-paste') { activeEditor.replaceSelections(window.bbcodePreview.readClipboardText()); return; }
+    const selected = activeEditor.getSelectedText();
+    if (!selected) { activeEditor.focus(); return; }
+    window.bbcodePreview.writeClipboardText(selected);
+    if (action === 'editor-cut') activeEditor.replaceSelections('');
+    else activeEditor.focus();
+  }
+
   function applyReplacements(replacements, viewState) {
-    const txt = editor.getText();
+    const activeEditor = ensureEditor();
+    const txt = getSourceText();
     const checked = validateReplacements(txt, currentModel && currentModel.generation, replacements);
     if (!checked.ok) {
-      if (checked.reason === 'overlap') { setStatus('资源修改范围重叠，已取消', true); return; }
+      if (checked.reason === 'overlap') { setStatus('这几处改动互相冲突，已取消', true); return; }
       if (checked.reason === 'empty') return;
-      updateResourceList(txt); setStatus('资源已过期，已重新解析；请重试修改', true); return;
+      updateResourceList(txt); setStatus('内容已更新，已重新读取，请再次编辑', true); return;
     }
     const valid = checked.replacements;
     suppressScheduledChange = true;
-    editor.dispatchChanges(valid.map(function(item){return {start:item.start,end:item.end,value:item.value}}));
+    activeEditor.dispatchChanges(valid.map(function(item){return {start:item.start,end:item.end,value:item.value}}));
     suppressScheduledChange = false;
     renderImmediately(viewState);
   }
@@ -468,24 +1743,44 @@ import {deriveResourceBindings} from './banner-model-view.js';
     return { resources, errors: model.diagnostics };
   }
 
-  function rebuildResourceTree() {
-    if (!currentModel) return;
-    const tree=measurePerf('model.tree',()=>buildResourceTree(currentModel,currentResourceBindings),{resources:currentResourceBindings.length});
-    const html=renderModelSummary(currentModel,currentResourceBindings)+renderTreeNode(tree,0); measurePerf('model.innerHTML',()=>{resourceList.innerHTML=html},{resources:currentResourceBindings.length});
-    const visible=currentResourceBindings.filter(resourceMatches);
-    if(!visible.some(item=>item.stableId===selectedResourceId)) selectedResourceId=visible[0]?.stableId||'';
-    selectResource(selectedResourceId,{reveal:false});
+  function sameLogicalPath(left,right){return Array.isArray(left)&&Array.isArray(right)&&left.length===right.length&&left.every((part,index)=>part===right[index]);}
+  function nearestBySource(items,start,getStart){if(!Number.isInteger(start)||!items.length)return null;return items.slice().sort((a,b)=>Math.abs(getStart(a)-start)-Math.abs(getStart(b)-start))[0]||null;}
+  function restoreSelectionFromHint(hint){
+    if(!hint)return;
+    if(hint.resource){const candidates=currentResourceBindings.filter(item=>item.modelKind===hint.resource.modelKind),matched=candidates.find(item=>sameLogicalPath(item.logicalPath,hint.resource.logicalPath))||nearestBySource(candidates,hint.resource.sourceStart,item=>item.range?.start??Infinity);if(matched)selectedResourceId=matched.stableId;}
+    if(hint.simpleBlock){const visible=currentModel.blocks.filter(block=>!block.hiddenInSimpleMode),matched=visible.find(block=>sameLogicalPath(block.logicalPath,hint.simpleBlock.logicalPath))||nearestBySource(visible,hint.simpleBlock.sourceStart,block=>block.sourceOccurrences[0]?.range?.start??Infinity);if(matched)selectedSimpleBlockId=matched.logicalId;}
   }
 
-  function updateResourceList(bbcode) {
+  function rebuildResourceTree(projection = currentProjection) {
+    if (!currentModel) return;
+    if (!projection) projection=measurePerf('model.tree',()=>projectResourcePresentation(currentModel,currentResourceBindings),{resources:currentResourceBindings.length});
+    const tree=projection.tree; currentProjectedResourceById=projection.resourceByStableId; cacheResourceCounts(tree);
+    currentProjection = projection;
+    if (advancedModePanel.hidden) advancedNeedsRender = true;
+    else {
+    const projectedResources=Array.from(currentProjectedResourceById.values());
+    const html=renderModelSummary(currentModel,currentResourceBindings)+renderTreeNode(tree,0); measurePerf('model.innerHTML',()=>{resourceList.innerHTML=html;hydrateIcons(resourceList)},{resources:currentResourceBindings.length});
+    const visible=projectedResources.filter(resourceMatches);
+    if(!visible.some(item=>item.stableId===selectedResourceId)) selectedResourceId=visible[0]?.stableId||'';
+    selectResource(selectedResourceId,{reveal:false});
+      advancedNeedsRender = false;
+    }
+    if (!simpleModePanel.hidden) rebuildSimpleMode(tree); else simpleNeedsRender = true;
+  }
+
+  function updateResourceList(bbcode, selectionHint) {
     const nextModel=measurePerf('model.build',()=>buildBannerModel(bbcode||''),{length:(bbcode||'').length});
     const nextResources=deriveResourceBindings(nextModel);
     const nextFp=measurePerf('model.fingerprint',()=>catalogFingerprints(deriveResourceView(nextModel,nextResources)),{resources:nextResources.length});
     const previousFp=catalogFingerprintsCurrent; currentModel=nextModel; currentResourceBindings=nextResources; catalogFingerprintsCurrent=nextFp;
-    editor.setDecorations(catalogDiagnosticRanges(nextModel.diagnostics,(bbcode||'').length)); resourceCount.textContent=String(nextResources.length);
-    if(previousFp&&previousFp.content===nextFp.content){if(previousFp.line!==nextFp.line)updateModelLines(nextModel,nextResources);return}
-    if(!nextResources.length&&!nextModel.diagnostics.length){resourceList.innerHTML='<div class="resource-empty">未发现资源</div>';return}
-    measurePerf('model.renderHTML',()=>rebuildResourceTree(),{resources:nextResources.length});
+    currentProjection=measurePerf('model.tree',()=>projectResourcePresentation(nextModel,nextResources),{resources:nextResources.length});
+    currentProjectedResourceById=currentProjection.resourceByStableId;
+    simpleNeedsRender = true;
+    restoreSelectionFromHint(selectionHint);
+    editor?.setDecorations(catalogDiagnosticRanges(nextModel.diagnostics,(bbcode||'').length)); updateStatusbar();
+    if(previousFp&&previousFp.content===nextFp.content){if(previousFp.line!==nextFp.line&&!advancedModePanel.hidden)updateModelLines(nextModel,nextResources);if(!advancedModePanel.hidden)selectResource(selectedResourceId,{reveal:false});if(!simpleModePanel.hidden&&simpleNeedsRender)rebuildSimpleMode(currentProjection.tree);return}
+    if(!nextResources.length&&!nextModel.diagnostics.length){currentProjectedResourceById=new Map();selectedResourceId='';resourceList.innerHTML='<div class="resource-empty">未发现资源</div>';resourceInspector.innerHTML=renderResourceInspector(null);advancedNeedsRender=true;if(!simpleModePanel.hidden)rebuildSimpleMode(currentProjection.tree);else simpleNeedsRender=true;return}
+    measurePerf('model.renderHTML',()=>rebuildResourceTree(currentProjection),{resources:nextResources.length});
   }
   function updateModelLines(model, resources){
     const byId=new Map(resources.map(r=>[r.stableId,r]));
@@ -494,37 +1789,59 @@ import {deriveResourceBindings} from './banner-model-view.js';
   }
 
   function buildResourceTree(model, resources) {
-    const modelRoot = model.rootBlock;
-    const root = { key: '', name: '', children: [], resources: [], tokenIds: new Set(), errors: model.diagnostics.slice(), sourceOrder: -1 };
-    const resourceByModelId = new Map();
-    resources.forEach(function(resource){
-      if(!resourceByModelId.has(resource.modelId)) resourceByModelId.set(resource.modelId, []);
-      resourceByModelId.get(resource.modelId).push(resource);
-    });
-    function projectLeaf(item, parentKey, sourceOrder, ancestors) {
-      const kindKey = item.kind === 'StyleBlock' ? 'style' : 'slot:' + item.type;
-      const key = (parentKey ? parentKey + '/' : '') + kindKey + ':' + item.logicalId;
-      const tokenIds = new Set();
-      if (item.source.nameTokenId) tokenIds.add(item.source.nameTokenId);
-      if (item.source.pairedNameTokenId) tokenIds.add(item.source.pairedNameTokenId);
-      const projectedResources=(resourceByModelId.get(item.logicalId)||[]).map(resource=>({...resource,ancestorNames:ancestors.slice(),slotName:item.name}));
-      return {key, name:item.name, children:[], resources:projectedResources, tokenIds, errors:[], sourceOrder, isSystemUncategorized:false, ancestors:ancestors.slice(), isLeaf:true};
-    }
-    function projectBlock(block, parentKey, sourceOrder, ancestors=[]) {
-      const key = block.virtual ? SYSTEM_UNCATEGORIZED_KEY : (parentKey ? parentKey + '/' : '') + 'block:' + block.logicalId;
-      const node = {key, name:block.name, children:[], resources:[], tokenIds:new Set(), errors:[], sourceOrder, isSystemUncategorized:block.virtual};
-      block.sourceOccurrences.forEach(function(source){if(source.tokenId)node.tokenIds.add(source.tokenId);if(source.pairedTokenId)node.tokenIds.add(source.pairedTokenId)});
-      const childAncestors=block.virtual?ancestors:ancestors.concat(block.name);
-      block.blocks.forEach(function(child,index){node.children.push(projectBlock(child,key,index,childAncestors))});
-      block.slots.forEach(function(slot,index){node.children.push(projectLeaf(slot,key,block.blocks.length+index,childAncestors))});
-      block.styleBlocks.forEach(function(style,index){node.children.push(projectLeaf(style,key,block.blocks.length+block.slots.length+index,childAncestors))});
-      return node;
-    }
-    modelRoot.blocks.forEach(function(block,index){root.children.push(projectBlock(block,'',index))});
-    modelRoot.slots.forEach(function(slot,index){root.children.push(projectLeaf(slot,'',modelRoot.blocks.length+index))});
-    modelRoot.styleBlocks.forEach(function(style,index){root.children.push(projectLeaf(style,'',modelRoot.blocks.length+modelRoot.slots.length+index))});
-    cacheResourceCounts(root); return root;
+    if (model === currentModel && resources === currentResourceBindings && currentProjection) return currentProjection.tree;
+    const projection=projectResourcePresentation(model,resources);
+    cacheResourceCounts(projection.tree);
+    return projection.tree;
   }
+
+  function simpleBlockVisible(node, inheritedHidden = false) {
+    if (inheritedHidden || node.hiddenInSimpleMode) return false;
+    return true;
+  }
+  function collectVisibleSimpleBlocks(root) {
+    const result=[];
+    function visit(node, hidden) { node.children.forEach(function(child) { const childHidden=hidden||child.hiddenInSimpleMode; if(!child.isLeaf&&simpleBlockVisible(child,hidden)){result.push(child);visit(child,childHidden);} }); }
+    visit(root,false); return result;
+  }
+  function resourceIconMetadata(type) { return type === 'image' ? {icon:'image',label:'图片'} : type === 'text' ? {icon:'type',label:'文本'} : type === 'url' ? {icon:'link',label:'链接'} : {icon:'settings-2',label:'属性'}; }
+  function occupancyTone(items) { if (!items.length || items.every(item=>item.valueState==='disabled')) return {className:'is-empty',label:'全部为空'}; if (items.every(item=>item.valueState!=='disabled')) return {className:'is-occupied',label:'全部已填写'}; return {className:'is-partial',label:'部分已填写'}; }
+  function renderResourceIcon(type, options={}) { const metadata=resourceIconMetadata(type), tone=options.tone||'', title=options.title||metadata.label; return '<i data-lucide="'+metadata.icon+'" class="resource-icon'+(tone?' '+tone:'')+'" title="'+escapeHtml(title)+'" role="img" aria-label="'+escapeHtml(title)+'"></i>'; }
+  function renderSimpleBlockIcons(block) { const items=directSimpleResources(block), types=new Set(items.map(item=>item.type)); return '<span class="simple-block-icons">'+['image','text','url','attr'].filter(type=>types.has(type)).map(function(type){ const metadata=resourceIconMetadata(type),tone=occupancyTone(items.filter(item=>item.type===type)),label=metadata.label+'：'+tone.label; return renderResourceIcon(type,{tone:tone.className,title:label}); }).join('')+'</span>'; }
+  function visibleSimpleChildBlocks(node) {
+    return node.children.filter(child=>!child.isLeaf&&simpleBlockVisible(child,false));
+  }
+  function renderSimpleBlockTree(node, depth=0) { return visibleSimpleChildBlocks(node).map(function(child){ const childBlocks=visibleSimpleChildBlocks(child),hasChildren=childBlocks.length>0,open=hasChildren&&(simpleDirectoryOpenState.has(child.key)?simpleDirectoryOpenState.get(child.key):!child.isSystemUncategorized),selected=child.logicalId===selectedSimpleBlockId?' is-active':'',items=directSimpleResources(child),empty=items.length&&items.every(item=>item.valueState==='disabled')?' is-empty':'',systemLabel=child.isSystemUncategorized?'<span class="dir-system-mark">（系统）</span>':'',disclosure=hasChildren?'<button type="button" class="simple-tree-disclosure" data-simple-disclosure aria-label="'+(open?'折叠 ':'展开 ')+escapeHtml(child.name)+'" aria-expanded="'+open+'"><span aria-hidden="true">'+(open?'▼':'▶')+'</span></button>':'<span class="simple-tree-spacer" aria-hidden="true"></span>'; return '<div class="catalog-dir simple-catalog-dir'+(child.isSystemUncategorized?' catalog-dir-system':'')+selected+empty+'" data-simple-directory-key="'+escapeHtml(child.key)+'" data-simple-block-id="'+escapeHtml(child.logicalId)+'" data-node-kind="Block" data-node-name="'+escapeHtml(child.name)+'" data-token-ids="'+escapeHtml(Array.from(child.tokenIds).join(','))+'" data-logical-path="'+escapeHtml(JSON.stringify(child.logicalPath))+'" style="--depth:'+depth+'"><div class="simple-tree-row">'+disclosure+'<button type="button" class="simple-tree-select" data-simple-select><span class="dir-name-static">'+escapeHtml(child.name)+systemLabel+'</span>'+renderSimpleBlockIcons(child)+'</button></div>'+(hasChildren?'<div class="simple-tree-children"'+(open?'':' hidden')+'>'+renderSimpleBlockTree(child,depth+1)+'</div>':'')+'</div>'; }).join(''); }
+  function rebuildSimpleMode(projectedTree = currentProjection && currentProjection.tree) {
+    if (!currentModel || !simpleBlockList || !simpleInspector) return;
+    const tree=projectedTree || buildResourceTree(currentModel,currentResourceBindings), blocks=collectVisibleSimpleBlocks(tree);
+    if (!selectedSimpleBlockId || !blocks.some(block=>block.logicalId===selectedSimpleBlockId)) selectedSimpleBlockId=blocks[0]?.logicalId||'';
+    simpleBlockList.innerHTML=blocks.length?'<div class="catalog-node simple-catalog-tree">'+renderSimpleBlockTree(tree,0)+'</div>':'<div class="resource-empty">没有可在快速模式中编辑的区块</div>';
+    hydrateIcons(simpleBlockList);
+    renderSimpleInspector(blocks.find(block=>block.logicalId===selectedSimpleBlockId));
+    simpleNeedsRender = false;
+  }
+  function directSimpleResources(block) {
+    return block.children.filter(child=>child.isLeaf).flatMap(child=>child.resources).filter(item=>!item.hiddenInSimpleMode);
+  }
+  function renderSimpleInspector(block) {
+    if (!block) { simpleInspector.innerHTML='<div class="resource-inspector-empty">没有可编辑的区块</div>'; return; }
+    const items = directSimpleResources(block);
+    const tokenIds = Array.from(block.tokenIds);
+    const title = tokenIds.length
+      ? '<strong class="rename-trigger" tabindex="0" role="button" data-node-kind="Block" data-logical-path="'+escapeHtml(JSON.stringify(block.logicalPath))+'" data-rename-name="'+escapeHtml(block.name)+'" data-token-ids="'+escapeHtml(tokenIds.join(','))+'">'+escapeHtml(block.name)+'</strong>'
+      : '<strong>'+escapeHtml(block.name)+'</strong>';
+    simpleInspector.innerHTML = '<header class="simple-block-header">'+title+'</header>' + (items.length ? '<div class="simple-slot-list">' + items.map(renderSimpleSlot).join('') + '</div>' : '<div class="resource-empty">此区块没有可编辑内容</div>');
+    hydrateIcons(simpleInspector);
+  }
+  function renderSimpleSlot(item) {
+    const title=escapeHtml(item.leafName);
+    const tokenIds=item.leafRenameDescriptor.tokenIds;
+    const nameHtml=tokenIds.length?'<span class="rename-trigger" tabindex="0" role="button" data-node-kind="'+escapeHtml(item.modelKind)+'" data-logical-path="'+escapeHtml(JSON.stringify(item.logicalPath||[]))+'" data-rename-name="'+title+'" data-token-ids="'+escapeHtml(tokenIds.join(','))+'">'+title+'</span>':'<span>'+title+'</span>';
+    const dropAttrs=item.type==='image'?' data-drop-target="image-slot" data-drop-stable-id="'+escapeHtml(item.stableId)+'"':'';
+    return '<article class="simple-slot-card"'+dropAttrs+' data-resource-key="'+escapeHtml(resourceAnchorKey(item))+'"><strong>'+renderResourceIcon(item.type,{tone:item.valueState==='disabled'?'is-empty':'is-occupied'})+nameHtml+'</strong>'+renderResourceEditor(item,{simple:true})+'</article>';
+  }
+
   function renderModelSummary(model, resources) {
     const errorHtml = model.diagnostics.length
       ? '<div class="resource-errors">' + model.diagnostics.map(function (error) {
@@ -532,13 +1849,13 @@ import {deriveResourceBindings} from './banner-model-view.js';
         return '<button type="button" class="resource-error"' + locate + '>第 ' + escapeHtml(error.line) + ' 行：' + escapeHtml(error.message) + '</button>';
       }).join('') + '</div>'
       : '';
-    return '<div class="catalog-summary">共 ' + resources.length + ' 个资源，' + model.diagnostics.length + ' 个提示</div>' + errorHtml;
+    return errorHtml;
   }
 
   function resourceMatches(item) {
     if (resourceType !== 'all' && item.type !== resourceType) return false;
     if (!resourceQuery) return true;
-    return [item.name,item.path,item.sourceKind,item.type].some(value=>String(value||'').toLocaleLowerCase('zh-Hans-CN').includes(resourceQuery));
+    return [item.leafName,item.parentName,item.path,item.sourceKind,item.type].some(value=>String(value||'').toLocaleLowerCase('zh-Hans-CN').includes(resourceQuery));
   }
   function nodeHasMatches(node) { return node.resources.some(resourceMatches) || node.children.some(nodeHasMatches); }
 
@@ -549,7 +1866,7 @@ import {deriveResourceBindings} from './banner-model-view.js';
       const systemLabel = child.isSystemUncategorized ? '<span class="dir-system-mark">（系统）</span>' : '';
       const isOpen = directoryOpenState.has(child.key) ? directoryOpenState.get(child.key) : !child.isSystemUncategorized;
       if(child.isLeaf) return renderLeafNode(child,depth);
-      return '<details class="catalog-dir' + (child.isSystemUncategorized ? ' catalog-dir-system' : '') + '" data-node-kind="block" data-node-name="' + escapeHtml(child.name) + '" data-token-ids="' + escapeHtml(tokenIds.join(',')) + '" data-directory-key="' + escapeHtml(child.key) + '"' + (isOpen ? ' open' : '') + ' style="--depth:' + depth + '"><summary tabindex="0" role="treeitem"><span class="dir-name-static">' + escapeHtml(child.name) + systemLabel + '</span><span class="dir-count">' + child.resourceCount + '</span></summary>' + renderTreeNode(child, depth + 1) + '</details>'; 
+      return '<details class="catalog-dir' + (child.isSystemUncategorized ? ' catalog-dir-system' : '') + '" data-node-kind="Block" data-node-name="' + escapeHtml(child.name) + '" data-token-ids="' + escapeHtml(tokenIds.join(',')) + '" data-directory-key="' + escapeHtml(child.key) + '" data-logical-path="' + escapeHtml(JSON.stringify(child.logicalPath)) + '"' + (isOpen ? ' open' : '') + ' style="--depth:' + depth + '"><summary tabindex="0" role="treeitem"><span class="dir-name-static">' + escapeHtml(child.name) + systemLabel + '</span><span class="dir-count">' + child.resourceCount + '</span></summary>' + renderTreeNode(child, depth + 1) + '</details>';
     }).join('');
     const resources = node.resources.filter(resourceMatches);
     if (resourceSortMode !== 'default') resources.sort(compareResources);
@@ -570,32 +1887,36 @@ import {deriveResourceBindings} from './banner-model-view.js';
   }
 
   function compareResources(a, b) {
-    const compared = naturalCompare(a.name, b.name);
+    const compared = naturalCompare(a.leafName, b.leafName);
     return (resourceSortMode === 'name-desc' ? -compared : compared) || Number(a.id.slice(1)) - Number(b.id.slice(1));
   }
 
   function resourceTypeLabel(type) { return type === 'image' ? '\u56fe\u7247' : type === 'url' ? 'URL' : type === 'text' ? '\u6587\u672c' : '\u5c5e\u6027'; }
 
   function renderResourceItem(item, leaf={}) {
-    const typeLabel=resourceTypeLabel(item.type), name=leaf.node?.name||item.name||item.path.split('\\').pop()||'(\u672a\u547d\u540d)', tooltipData=buildResourceTooltipData(item), tokenIds=Array.from(leaf.node?.tokenIds||[]);
-    const icon=item.type==='image'?'codicon-file-media':item.type==='text'?'codicon-symbol-string':item.type==='url'?'codicon-link':'codicon-settings-gear';
+    const name=item.leafName, tooltipData=buildResourceTooltipData(item), tokenIds=item.leafRenameDescriptor.tokenIds;
+    const icon=renderResourceIcon(item.type,{tone:item.valueState==='disabled'?'is-empty':'is-occupied'});
     const dropAttrs=item.type==='image'?' data-drop-target="image-slot" data-drop-stable-id="'+escapeHtml(item.stableId)+'"':'';
-    return '<button type="button" role="treeitem" class="resource-row'+(item.stableId===selectedResourceId?' is-active':'')+'"'+dropAttrs+' data-node-kind="slot" data-node-name="'+escapeHtml(name)+'" data-token-ids="'+escapeHtml(tokenIds.join(','))+'" data-resource-key="'+escapeHtml(resourceAnchorKey(item))+'" data-resource-id="'+escapeHtml(item.stableId)+'" data-tooltip-kind="'+escapeHtml(tooltipData.kind)+'" data-tooltip-path="'+escapeHtml(tooltipData.path)+'" data-tooltip-value="'+escapeHtml(tooltipData.value)+'" data-tooltip-preview="'+escapeHtml(tooltipData.preview||'')+'"><span class="codicon '+icon+'" aria-label="'+typeLabel+'"></span><span class="resource-row-main"><strong>'+escapeHtml(name)+'</strong></span><span class="resource-line">L'+escapeHtml(item.line||'')+'</span></button>';
+    return '<button type="button" role="treeitem" class="resource-row'+(item.stableId===selectedResourceId?' is-active':'')+'"'+dropAttrs+' data-node-kind="'+escapeHtml(item.modelKind)+'" data-node-name="'+escapeHtml(name)+'" data-token-ids="'+escapeHtml(tokenIds.join(','))+'" data-resource-key="'+escapeHtml(resourceAnchorKey(item))+'" data-resource-id="'+escapeHtml(item.stableId)+'" data-logical-path="'+escapeHtml(JSON.stringify(item.logicalPath))+'" data-tooltip-kind="'+escapeHtml(tooltipData.kind)+'" data-tooltip-path="'+escapeHtml(tooltipData.path)+'" data-tooltip-value="'+escapeHtml(tooltipData.value)+'" data-tooltip-empty="'+String(Boolean(tooltipData.empty))+'" data-tooltip-preview="'+escapeHtml(tooltipData.preview||'')+'">'+icon+'<span class="resource-row-main"><strong>'+escapeHtml(name)+'</strong></span><span class="resource-line">L'+escapeHtml(item.line||'')+'</span></button>';
   }
 
   function renderResourceInspector(item) {
-    if (!item) return '<div class="resource-inspector-empty">\u6ca1\u6709\u7b26\u5408\u7b5b\u9009\u6761\u4ef6\u7684\u8d44\u6e90</div>';
-    const typeLabel = resourceTypeLabel(item.type);
-    const warnings = item.errors?.length ? '<div class="resource-item-errors">' + item.errors.map(escapeHtml).join('<br>') + '</div>' : '';
-    const ancestors=(item.ancestorNames||[]).filter(Boolean), slotName=item.slotName||item.name||typeLabel, blockName=ancestors.at(-1)||'', title=blockName?blockName+' - '+slotName:slotName;
-    const breadcrumb=ancestors.concat(slotName);
-    const dropAttrs=item.type==='image'?' data-drop-target="image-slot" data-drop-stable-id="'+escapeHtml(item.stableId)+'"':'';
-    return '<article class="resource-detail catalog-resource"'+dropAttrs+' data-resource-key="' + escapeHtml(resourceAnchorKey(item)) + '" data-resource-id="' + escapeHtml(item.stableId) + '"><div class="resource-breadcrumb">' + breadcrumb.map(part=>'<span>'+escapeHtml(part)+'</span>').join('<i>/</i>') + '</div><header class="resource-detail-header"><div><span class="resource-type resource-type-' + escapeHtml(item.type) + '">' + typeLabel + '</span><strong title="'+escapeHtml(title)+'">' + escapeHtml(title) + '</strong></div><button type="button" class="resource-locate" data-locate-id="' + escapeHtml(item.stableId) + '">\u5b9a\u4f4d\u4ee3\u7801 ? L' + escapeHtml(item.line || '') + '</button></header><div class="resource-detail-body">' + renderResourceEditor(item) + warnings + '</div></article>';
+    if (!item) return '<div class="resource-inspector-empty">没有符合筛选条件的资源</div>';
+    const logicalPath=item.logicalPath,leafName=item.leafName,fullPath=logicalPath.join(' / '),leafIds=item.leafRenameDescriptor.tokenIds.join(',');
+    let parentHtml='<span class="inspector-parent-placeholder">（无直属区块）</span>';
+    if(item.parentName){
+      if(item.parentIsSystemUncategorized) parentHtml='<span class="inspector-name">'+escapeHtml(item.parentName)+'</span>';
+      else { const descriptor=item.parentRenameDescriptor; parentHtml='<span class="rename-trigger inspector-name" tabindex="0" role="button" data-node-kind="Block" data-logical-path="'+escapeHtml(JSON.stringify(descriptor.logicalPath))+'" data-rename-name="'+escapeHtml(item.parentName)+'" data-token-ids="'+escapeHtml(descriptor.tokenIds.join(','))+'">'+escapeHtml(item.parentName)+'</span>'; }
+    }
+    const leafHtml=leafIds?'<strong class="rename-trigger inspector-name" tabindex="0" role="button" data-node-kind="'+escapeHtml(item.modelKind)+'" data-logical-path="'+escapeHtml(JSON.stringify(logicalPath))+'" data-rename-name="'+escapeHtml(leafName)+'" data-token-ids="'+escapeHtml(leafIds)+'">'+escapeHtml(leafName)+'</strong>':'<strong class="inspector-name">'+escapeHtml(leafName)+'</strong>';
+    const dropAttrs=item.type==='image'?' data-drop-target="image-slot" data-drop-stable-id="'+escapeHtml(item.stableId)+'"':'',warnings=item.errors?.length?'<div class="resource-item-errors">'+item.errors.map(escapeHtml).join('<br>')+'</div>':'';
+    return '<article class="resource-detail catalog-resource"'+dropAttrs+' data-resource-key="'+escapeHtml(resourceAnchorKey(item))+'" data-resource-id="'+escapeHtml(item.stableId)+'"><header class="resource-detail-header"><div class="inspector-title" tabindex="0" data-tooltip-kind="path" data-tooltip-path="'+escapeHtml(fullPath)+'">'+renderResourceIcon(item.type,{tone:item.valueState==='disabled'?'is-empty':'is-occupied'})+parentHtml+'<span class="inspector-title-separator">-</span>'+leafHtml+'</div><button type="button" class="resource-locate" data-locate-id="'+escapeHtml(item.stableId)+'">L'+escapeHtml(item.line||'')+'</button></header><div class="resource-detail-body">'+renderResourceEditor(item)+warnings+'</div></article>';
   }
 
   function buildResourceTooltipData(item) {
     const value=item.type==='image'?(item.url||''):item.type==='url'?(item.value||''):item.type==='text'?(item.value||''):(item.value||item.path||'');
-    return {kind:item.type,path:item.path||'',value:String(value),preview:item.type==='image'?toFullImageUrl(item.url||''):''};
+    const empty = item.valueState === 'disabled' || !String(value).trim();
+    return {kind:item.type,path:item.path||'',value:empty?'(空)':String(value),empty,preview:item.type==='image'?toFullImageUrl(item.url||''):''};
   }
 
   function readImageDropPayload(event) {
@@ -607,41 +1928,102 @@ import {deriveResourceBindings} from './banner-model-view.js';
   function resolveDropResource(target) {
     const id=target?.dataset.dropStableId; const item=currentResourceBindings.find(resource=>resource.stableId===id); return item?.type==='image'&&item.urlRange?item:null;
   }
+  // During dragover the files themselves are unreadable, but the item list still exposes kind and
+  // type, which is enough to tell a picture drag from any other kind of drag.
+  function draggedImageFileCount(transfer) {
+    const items=Array.from(transfer?.items||[]);
+    if(items.length) return items.filter(entry=>entry.kind==='file'&&(!entry.type||entry.type.startsWith('image/'))).length;
+    return Array.from(transfer?.types||[]).includes('Files')?1:0;
+  }
+  function localImageFiles(transfer) {
+    return Array.from(transfer?.files||[]).filter(file=>file.type.startsWith('image/'));
+  }
+  // Marks the slot itself as working. Looked up by id each time because the panels re-render while
+  // an upload is in flight, which would leave a stale element holding the marker forever.
+  function markSlotPending(stableId, label) {
+    for(const node of document.querySelectorAll('[data-drop-stable-id].is-slot-pending')) {
+      if(node.dataset.dropStableId!==stableId||!label){node.classList.remove('is-slot-pending');delete node.dataset.pendingLabel;}
+    }
+    if(!label) return;
+    for(const node of document.querySelectorAll('[data-drop-stable-id="'+cssEscape(stableId)+'"]')) {
+      node.classList.add('is-slot-pending');
+      node.dataset.pendingLabel=label;
+    }
+  }
+  async function uploadLocalImagesIntoSlot(stableId, files) {
+    const manager=window.ngaImageManager;
+    if(!manager){setStatus('\u56fe\u7247\u7ba1\u7406\u5c1a\u672a\u5c31\u7eea\uff0c\u8bf7\u7a0d\u5019\u518d\u8bd5',true);return;}
+    let uploadOptions;
+    if(manager.hasImagePost()) uploadOptions={};
+    else if(!currentPostContext){
+      alert('尚未打开版头帖，无法上传图片。');
+      return;
+    }
+    else if(!confirm('尚未设置图片资源帖，图片将作为版头帖附件上传。若要保存到其他位置，请先设置图片资源帖。')) return;
+    else uploadOptions={target:'main'};
+    setStatus(files.length>1?`\u6b63\u5728\u4e0a\u4f20 ${files.length} \u5f20\u672c\u5730\u56fe\u7247\u2026`:'\u6b63\u5728\u4e0a\u4f20\u672c\u5730\u56fe\u7247\u2026');
+    let urls;
+    markSlotPending(stableId,'\u6b63\u5728\u4e0a\u4f20\u2026');
+    try { urls=await manager.uploadImages(files,uploadOptions); }
+    catch(error){ setStatus('\u4e0a\u4f20\u5931\u8d25\uff1a'+error.message,true); return; }
+    finally { markSlotPending(stableId,''); }
+    if(!urls.length){ setStatus('\u4e0a\u4f20\u5b8c\u6210\uff0c\u4f46\u672a\u83b7\u53d6\u56fe\u7247\u5730\u5740',true); return; }
+    // The upload reloads the gallery and can reparse the document, so the slot must be looked up
+    // again rather than reusing the binding captured before the await.
+    const item=currentResourceBindings.find(resource=>resource.stableId===stableId);
+    if(!item||item.type!=='image'||!item.urlRange){ setStatus('\u56fe\u7247\u5df2\u4e0a\u4f20\uff0c\u4f46\u56fe\u7247\u4f4d\u7f6e\u5df2\u66f4\u65b0\uff0c\u672a\u80fd\u81ea\u52a8\u586b\u5165',true); return; }
+    const anchor=document.querySelector('[data-drop-stable-id="'+cssEscape(stableId)+'"]');
+    applyReplacements([{start:item.urlRange.start,end:item.urlRange.end,value:urls[0],expected:item.url||''}],captureResourceViewState(anchor));
+    setStatus(urls.length>1?`\u5df2\u4e0a\u4f20 ${urls.length} \u5f20\u56fe\u7247\uff0c\u5e76\u5c06\u7b2c 1 \u5f20\u586b\u5165\u56fe\u7247\u4f4d\u7f6e`:'\u5df2\u4e0a\u4f20\u56fe\u7247\u5e76\u586b\u5165\u56fe\u7247\u4f4d\u7f6e');
+  }
   function initImageSlotDrop() {
     let active=null;
-    function clear(){advancedModePanel.querySelectorAll('.is-drop-target').forEach(node=>node.classList.remove('is-drop-target'));active=null;}
+    const dropWorkspace = document.querySelector('.editor-pane');
+    function clear(){dropWorkspace.querySelectorAll('.is-drop-target').forEach(node=>node.classList.remove('is-drop-target'));active=null;}
     function isImageDrag(event){
       if(window.__ngaImageDragActive) return true;
       const types=Array.from(event.dataTransfer?.types||[]);
-      return types.includes('application/x-nga-image');
+      return types.includes('application/x-nga-image')||draggedImageFileCount(event.dataTransfer)>0;
     }
     function targetFromEvent(event){
       const node=event.target?.closest?.('[data-drop-target="image-slot"]');
-      return node && advancedModePanel.contains(node) ? node : null;
+      return node && (advancedModePanel.contains(node) || simpleModePanel.contains(node)) ? node : null;
     }
-    advancedModePanel.addEventListener('dragenter',event=>{
+    dropWorkspace.addEventListener('dragenter',event=>{
+      if(!isImageDrag(event)) return;
       const target=targetFromEvent(event);
-      if(!target||!isImageDrag(event)) return;
       event.preventDefault();
+      if(!target){event.dataTransfer.dropEffect='none';return;}
       event.dataTransfer.dropEffect='copy';
       if(active!==target){clear();target.classList.add('is-drop-target');active=target;}
     });
-    advancedModePanel.addEventListener('dragover',event=>{
+    dropWorkspace.addEventListener('dragover',event=>{
+      if(!isImageDrag(event)) return;
       const target=targetFromEvent(event);
-      if(!target||!isImageDrag(event)) return;
       event.preventDefault();
+      if(!target){event.dataTransfer.dropEffect='none';return;}
       event.dataTransfer.dropEffect='copy';
       if(active!==target){clear();target.classList.add('is-drop-target');active=target;}
     });
-    advancedModePanel.addEventListener('dragleave',event=>{
+    dropWorkspace.addEventListener('dragleave',event=>{
       if(active&&(!event.relatedTarget||!active.contains(event.relatedTarget))) clear();
     });
-    advancedModePanel.addEventListener('drop',event=>{
+    dropWorkspace.addEventListener('drop',event=>{
+      if(!isImageDrag(event)) return;
       const target=targetFromEvent(event);
-      if(!target||!isImageDrag(event)) return;
-      const payload=readImageDropPayload(event),item=resolveDropResource(target);
-      if(!payload||!item){clear();return;}
       event.preventDefault();
+      if(!target){clear();return;}
+      const item=resolveDropResource(target);
+      const files=localImageFiles(event.dataTransfer);
+      if(files.length){
+        clear();
+        // A local file has no URL yet, so it goes to the image post first and the slot is filled
+        // with whatever address NGA hands back.
+        if(item) uploadLocalImagesIntoSlot(item.stableId,files);
+        return;
+      }
+      const payload=readImageDropPayload(event);
+      if(!payload||!item){clear();return;}
       const url=payload.url.trim();
       if(url===String(item.url||'')){setStatus('\u56fe\u7247\u94fe\u63a5\u672a\u53d8\u5316');clear();return;}
       const viewState=captureResourceViewState(target);
@@ -650,53 +2032,113 @@ import {deriveResourceBindings} from './banner-model-view.js';
     });
     addEventListener('dragend',clear); addEventListener('drop',()=>setTimeout(clear,0)); addEventListener('blur',clear);
   }
+  // A file dropped anywhere no handler claimed makes Chromium navigate the window to it, tearing
+  // down the whole workspace. Only file drags are neutralised, so dragging text into inputs still
+  // behaves normally.
+  function initFileDropGuard() {
+    for(const type of ['dragover','drop']) addEventListener(type,event=>{
+      if(event.defaultPrevented) return;
+      if(Array.from(event.dataTransfer?.types||[]).includes('Files')) event.preventDefault();
+    });
+  }
 
   function initResourceTooltip() {
     let timer=0, active=null;
-    function hide(){clearTimeout(timer);active=null;resourceTooltip.classList.remove('is-visible');resourceTooltip.setAttribute('aria-hidden','true');resourceTooltip.replaceChildren();}
-    function show(target){clearTimeout(timer);active=target;timer=setTimeout(()=>{if(active!==target)return;const data=target.dataset;const wrap=document.createElement('div');wrap.className='tooltip-content';const path=document.createElement('div');path.className='tooltip-path';path.textContent=data.tooltipPath||'';wrap.appendChild(path);if(data.tooltipKind==='image'&&data.tooltipPreview){const image=document.createElement('img');image.src=data.tooltipPreview;image.alt='';wrap.appendChild(image);}const value=document.createElement('div');value.className='tooltip-value';value.textContent=data.tooltipValue||'(?)';wrap.appendChild(value);resourceTooltip.replaceChildren(wrap);resourceTooltip.classList.add('is-visible');resourceTooltip.setAttribute('aria-hidden','false');position(target);},350);}
-    function position(target){const rect=target.getBoundingClientRect(),tip=resourceTooltip.getBoundingClientRect(),gap=8;let left=rect.right+gap,top=rect.top;if(left+tip.width>innerWidth-8)left=rect.left-tip.width-gap;if(top+tip.height>innerHeight-8)top=innerHeight-tip.height-8;resourceTooltip.style.left=Math.max(8,left)+'px';resourceTooltip.style.top=Math.max(8,top)+'px';}
-    resourceList.addEventListener('pointerover',e=>{const row=e.target.closest('.resource-row[data-tooltip-kind]');if(row)show(row);}); resourceList.addEventListener('pointerout',e=>{if(!e.relatedTarget||!e.relatedTarget.closest?.('.resource-row[data-tooltip-kind]'))hide();}); resourceList.addEventListener('focusin',e=>{const row=e.target.closest('.resource-row[data-tooltip-kind]');if(row)show(row);}); resourceList.addEventListener('focusout',hide); addEventListener('resize',()=>{if(active&&resourceTooltip.classList.contains('is-visible'))position(active);});
+    const selector='[data-tooltip-kind],[data-app-tooltip]';
+    function absorbTitles(root) {
+      const nodes=[];
+      if(root?.nodeType===1&&root.matches('[title]'))nodes.push(root);
+      if(root?.querySelectorAll)nodes.push(...root.querySelectorAll('[title]'));
+      for(const node of nodes){const title=String(node.getAttribute('title')||'').trim();if(!title)continue;node.dataset.appTooltip=title;node.removeAttribute('title');}
+    }
+    function hide(){clearTimeout(timer);active=null;resourceTooltip.classList.remove('is-visible','is-plain');resourceTooltip.setAttribute('aria-hidden','true');resourceTooltip.replaceChildren();}
+    function show(target){if(target===active)return;clearTimeout(timer);active=target;timer=setTimeout(()=>{if(active!==target)return;const data=target.dataset,plain=!data.tooltipKind,wrap=document.createElement('div');wrap.className='tooltip-content';const path=document.createElement('div');path.className='tooltip-path';path.textContent=data.appTooltip||data.tooltipPath||'';wrap.appendChild(path);if(!plain&&data.tooltipKind!=='path'){if(data.tooltipKind==='image'&&data.tooltipPreview){const image=document.createElement('img');image.src=data.tooltipPreview;image.alt='';wrap.appendChild(image);}const value=document.createElement('div');value.className='tooltip-value'+(data.tooltipEmpty==='true'?' is-empty':'');value.textContent=data.tooltipValue||'(?)';wrap.appendChild(value);}resourceTooltip.replaceChildren(wrap);resourceTooltip.classList.toggle('is-plain',plain);resourceTooltip.classList.add('is-visible');resourceTooltip.setAttribute('aria-hidden','false');position(target);},350);}
+    function position(target){const rect=target.getBoundingClientRect(),tip=resourceTooltip.getBoundingClientRect(),gap=8;let left=rect.right+gap,top=rect.top;if(target.closest('.main-toolbar,.image-panel-title')){left=rect.left+(rect.width-tip.width)/2;top=rect.bottom+gap;if(top+tip.height>innerHeight-8)top=rect.top-tip.height-gap;}else if(left+tip.width>innerWidth-8)left=rect.left-tip.width-gap;if(top+tip.height>innerHeight-8)top=innerHeight-tip.height-8;resourceTooltip.style.left=Math.max(8,Math.min(innerWidth-tip.width-8,left))+'px';resourceTooltip.style.top=Math.max(8,top)+'px';}
+    absorbTitles(document.body);
+    new MutationObserver((records)=>{for(const record of records){if(record.type==='attributes')absorbTitles(record.target);else for(const node of record.addedNodes)absorbTitles(node);}}).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['title']});
+    document.addEventListener('pointerover',event=>{const target=event.target.closest?.(selector);if(target&&!target.closest('.preview-pane')&&!resourceTooltip.contains(target))show(target);});
+    document.addEventListener('pointerout',event=>{if(!active)return;if(event.relatedTarget&&active.contains(event.relatedTarget))return;hide();});
+    document.addEventListener('focusin',event=>{const target=event.target.closest?.(selector);if(target&&!target.closest('.preview-pane'))show(target);});
+    document.addEventListener('focusout',event=>{if(active&&event.relatedTarget&&active.contains(event.relatedTarget))return;hide();});
+    addEventListener('resize',()=>{if(active&&resourceTooltip.classList.contains('is-visible'))position(active);});
   }
 
+  function locateCodeRange(start,end) { if(!Number.isInteger(start)||!Number.isInteger(end)||start>end)return; codeModeTab.click(); requestAnimationFrame(()=>{const activeEditor=ensureEditor();activeEditor.layout();activeEditor.setSelection(start,end,true);activeEditor.focus();}); }
+
+  function renameReplacements(descriptor, value) {
+    const ids=Array.from(new Set((descriptor?.tokenIds||[]).filter(Boolean)));
+    return ids.map(function(id){const token=currentModel?.tokensById[id];return token&&token.nameRange?{start:token.nameRange.start,end:token.nameRange.end,value,expected:token.name}:null}).filter(Boolean);
+  }
+
+  function predictRenameSelectionHint(hint, descriptor, value) {
+    if(!hint||!descriptor?.logicalPath?.length)return hint;
+    const renamed=descriptor.logicalPath.slice(0,-1).concat(value),old=descriptor.logicalPath;
+    function update(target){if(!target?.logicalPath)return;if(descriptor.kind==='Block'&&old.every((part,index)=>target.logicalPath[index]===part))target.logicalPath=renamed.concat(target.logicalPath.slice(old.length));else if(descriptor.kind!=='Block'&&sameLogicalPath(target.logicalPath,old))target.logicalPath=renamed;}
+    update(hint.resource);update(hint.simpleBlock);return hint;
+  }
+
+  function beginInlineRename(label, descriptor, viewTarget=label) {
+    if(!label||!descriptor?.tokenIds?.length)return false;
+    const original=descriptor.name||label.textContent||'';
+    const input=document.createElement('input');input.className='tree-inline-rename';input.value=original;
+    label.replaceWith(input);requestAnimationFrame(()=>{input.focus();input.select()});
+    let done=false;
+    function finish(commit){if(done)return;done=true;const next=input.value,replacements=commit&&next!==original?renameReplacements(descriptor,next):[];if(replacements.length){const viewState=captureResourceViewState(viewTarget);viewState.selectionHint=predictRenameSelectionHint(viewState.selectionHint,descriptor,next);applyReplacements(replacements,viewState);}else if(input.isConnected)input.replaceWith(label);}
+    input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();finish(true)}else if(e.key==='Escape'){e.preventDefault();finish(false)}});
+    input.addEventListener('blur',()=>finish(true));return true;
+  }
+
+  function descriptorFromElement(node) { return {kind:node?.dataset.nodeKind||'',name:node?.dataset.nodeName||node?.dataset.renameName||node?.textContent||'',logicalPath:JSON.parse(node?.dataset.logicalPath||'[]'),tokenIds:(node?.dataset.tokenIds||'').split(',').filter(Boolean)}; }
+
   function initResourceContextMenu() {
-    let target=null, committing=false;
+    let context=null;
     const renameButton=resourceContextMenu.querySelector('[data-tree-action="rename"]');
-    function close(){resourceContextMenu.hidden=true;target=null;}
-    function open(node,x,y){target=node;renameButton.disabled=!(node.dataset.tokenIds||'').trim();resourceContextMenu.hidden=false;const rect=resourceContextMenu.getBoundingClientRect();resourceContextMenu.style.left=Math.max(6,Math.min(x,innerWidth-rect.width-6))+'px';resourceContextMenu.style.top=Math.max(6,Math.min(y,innerHeight-rect.height-6))+'px';resourceContextMenu.querySelector('button:not(:disabled)')?.focus();}
-    function beginRename(){if(!target)return;const label=target.matches('.resource-row')?target.querySelector('.resource-row-main strong'):target.querySelector(':scope > summary .dir-name-static');if(!label)return;const original=target.dataset.nodeName||label.textContent;const input=document.createElement('input');input.className='tree-inline-rename';input.value=original;label.replaceWith(input);close();requestAnimationFrame(()=>{input.focus();input.select()});let done=false;function finish(commit){if(done)return;done=true;if(commit&&input.value!==original){const ids=(target?.dataset.tokenIds||input.closest('[data-token-ids]')?.dataset.tokenIds||'').split(',').filter(Boolean);const replacements=ids.map(id=>{const token=currentModel?.tokensById[id];return token?{start:token.nameRange.start,end:token.nameRange.end,value:input.value,expected:token.name}:null}).filter(Boolean);if(replacements.length)applyReplacements(replacements,captureResourceViewState(input));else input.replaceWith(label);}else input.replaceWith(label);}input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();finish(true)}else if(e.key==='Escape'){e.preventDefault();finish(false)}});input.addEventListener('blur',()=>finish(true));}
-    resourceList.addEventListener('contextmenu',e=>{const node=e.target.closest('[data-node-kind]');if(!node)return;e.preventDefault();open(node,e.clientX,e.clientY)});resourceList.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){const node=e.target.closest('[data-node-kind]');if(node){e.preventDefault();const r=node.getBoundingClientRect();open(node,r.left+20,r.top+20)}}});resourceContextMenu.addEventListener('click',e=>{const action=e.target.closest('[data-tree-action]')?.dataset.treeAction;if(action==='rename')beginRename();else if(action==='locate'&&target){const id=target.dataset.resourceId,item=currentResourceBindings.find(r=>r.stableId===id);if(item)editor.setSelection(item.range.start,item.range.end,true);close();}});document.addEventListener('pointerdown',e=>{if(!resourceContextMenu.hidden&&!resourceContextMenu.contains(e.target))close()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!resourceContextMenu.hidden)close()});addEventListener('blur',close);
+    function close(){resourceContextMenu.hidden=true;context=null;}
+    function labelFor(node){if(node.matches('.resource-row'))return node.querySelector('.resource-row-main strong');if(node.matches('.simple-catalog-dir'))return node.querySelector(':scope > .simple-tree-row .dir-name-static');return node.querySelector(':scope > summary .dir-name-static');}
+    function open(node,x,y){context={node,label:labelFor(node),descriptor:descriptorFromElement(node),resourceId:node.dataset.resourceId||''};renameButton.disabled=!context.descriptor.tokenIds.length;resourceContextMenu.hidden=false;const rect=resourceContextMenu.getBoundingClientRect();resourceContextMenu.style.left=Math.max(6,Math.min(x,innerWidth-rect.width-6))+'px';resourceContextMenu.style.top=Math.max(6,Math.min(y,innerHeight-rect.height-6))+'px';resourceContextMenu.querySelector('button:not(:disabled)')?.focus();}
+    function attach(container){container.addEventListener('contextmenu',e=>{const node=e.target.closest('[data-node-kind]');if(!node||!container.contains(node))return;e.preventDefault();open(node,e.clientX,e.clientY)});container.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){const node=e.target.closest('[data-node-kind]');if(node){e.preventDefault();const r=node.getBoundingClientRect();open(node,r.left+20,r.top+20)}}});}
+    attach(resourceList);attach(simpleBlockList);
+    resourceContextMenu.addEventListener('click',e=>{const action=e.target.closest('[data-tree-action]')?.dataset.treeAction,snapshot=context;if(!snapshot)return;if(action==='rename'){close();beginInlineRename(snapshot.label,snapshot.descriptor,snapshot.node)}else if(action==='locate'){const item=currentResourceBindings.find(r=>r.stableId===snapshot.resourceId);close();if(item)locateCodeRange(item.range.start,item.range.end);}});
+    document.addEventListener('pointerdown',e=>{if(!resourceContextMenu.hidden&&!resourceContextMenu.contains(e.target))close()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!resourceContextMenu.hidden)close()});addEventListener('blur',close);
+  }
+
+  function fallbackResourcePresentation(item) {
+    if(!item)return null;
+    const tokenIds=[item.nameTokenId,item.pairedNameTokenId].filter(Boolean);
+    return {...item,leafName:item.name||resourceTypeLabel(item.type),parentName:'',logicalPath:Array.isArray(item.logicalPath)?item.logicalPath.slice():[],leafRenameDescriptor:{kind:item.modelKind,logicalPath:Array.isArray(item.logicalPath)?item.logicalPath.slice():[],tokenIds},parentRenameDescriptor:null,parentIsSystemUncategorized:false};
   }
 
   function selectResource(id, options={}) {
     selectedResourceId=id||'';
     resourceList.querySelectorAll('[data-resource-id]').forEach(row=>row.classList.toggle('is-active',row.dataset.resourceId===selectedResourceId));
-    const item=currentResourceBindings.find(resource=>resource.stableId===selectedResourceId);
+    const item=currentProjectedResourceById.get(selectedResourceId)||fallbackResourcePresentation(currentResourceBindings.find(resource=>resource.stableId===selectedResourceId));
     resourceInspector.innerHTML=renderResourceInspector(item);
+    hydrateIcons(resourceInspector);
     if(options.reveal){const row=resourceList.querySelector('[data-resource-id="'+cssEscape(selectedResourceId)+'"]');if(row){let dir=row.closest('details');while(dir){dir.open=true;dir=dir.parentElement.closest('details')}row.scrollIntoView({block:'nearest'});}}
   }
 
-  function renderResourceEditor(item) {
-    if (item.type === 'image') return renderImageEditor(item);
-    if (item.type === 'url') return renderInputField('\u94fe\u63a5', item.value, item.valueRange, 'url', 'resource-url-input', { clear: true });
+  function renderResourceEditor(item, options = {}) {
+    if (item.type === 'image') return renderImageEditor(item, options);
+    if (item.type === 'url') return renderInputField('\u94fe\u63a5', item.value, item.valueRange, 'url', 'resource-url-field', { clear: true });
     if (item.type === 'text') return renderTextEditor(item);
     if (item.type === 'attr') return renderAttributeEditor(item);
     return '';
   }
 
-  function renderImageEditor(item) {
+  function renderImageEditor(item, options = {}) {
     const fullUrl = toFullImageUrl(item.url || '');
-    const thumb = item.url ? '<a class="resource-thumb-link" data-preview-url="' + escapeHtml(fullUrl) + '" href="' + escapeHtml(fullUrl) + '" target="_blank" rel="noreferrer"><img class="resource-thumb" loading="lazy" decoding="async" src="' + escapeHtml(fullUrl) + '" alt=""></a>' : '<span class="resource-thumb-empty" role="img" aria-label="图片链接为空"><span class="resource-thumb-empty-marker" aria-hidden="true">×</span></span>';
-    const params = item.params ? '<div class="dybg-param-grid">' + item.params.map(function (param) {
-      return renderInputField(param.label, param.field.value, param.field.range, 'text');
-    }).join('') + '</div>' : '';
-    return '<div class="image-editor">' + thumb + '<div class="resource-fields">' + renderInputField('图片链接', item.url || '', item.urlRange, 'text', 'resource-url-input', { clear: true, defaultValue: item.defaultUrl }) + params + '</div></div>';
+    const clearButton = options.simple && item.url ? '<button type="button" class="simple-image-clear icon-cross" data-resource-action="clear" data-start="' + item.urlRange.start + '" data-end="' + item.urlRange.end + '" data-value="" data-expected="' + escapeHtml(item.url || '') + '" aria-label="清空图片"></button>' : '';
+    const thumb = item.url ? '<span class="simple-image-preview"><a class="resource-thumb-link" aria-label="在浏览器中打开图片" data-preview-url="' + escapeHtml(fullUrl) + '" href="' + escapeHtml(fullUrl) + '" target="_blank" rel="noreferrer"><img class="resource-thumb" loading="lazy" decoding="async" src="' + escapeHtml(fullUrl) + '" alt=""></a>' + clearButton + '</span>' : '<span class="resource-thumb-empty" role="img" aria-label="图片链接为空"><span class="resource-thumb-empty-marker" aria-hidden="true">NO IMAGE</span></span>';
+    const params = !options.simple && item.params ? '<div class="dybg-param-grid">' + item.params.map(function (param) { return renderInputField(param.label, param.field.value, param.field.range, 'text'); }).join('') + '</div>' : '';
+    const valueField = options.simple && item.defaultUrl !== undefined ? '<button type="button" class="simple-default-button" data-resource-action="default" data-start="' + item.urlRange.start + '" data-end="' + item.urlRange.end + '" data-value="' + escapeHtml(item.defaultUrl) + '" data-expected="' + escapeHtml(item.url || '') + '"' + (item.url === item.defaultUrl ? ' disabled' : '') + '>恢复默认</button>' : renderInputField('图片链接', item.url || '', item.urlRange, 'text', 'resource-url-field', { clear: !options.simple, defaultValue: options.simple ? undefined : item.defaultUrl });
+    return '<div class="image-editor' + (options.simple ? ' simple-image-editor' : '') + '">' + thumb + '<div class="resource-fields">' + valueField + params + '</div></div>';
   }
 
   function renderTextEditor(item) {
     const styleFields = item.textStyles && item.textStyles.length
       ? '<div class="text-style-fields">' + item.textStyles.map(function (field) {
-          return renderInputField(field.label, field.value, field.range, field.kind === 'number' ? 'number' : 'text', field.kind === 'text-color' ? 'color-hex-input' : '', field.kind === 'number' ? { min: '0', step: 'any' } : {});
+          if (field.kind === 'color' || field.kind === 'color-alpha') return renderColorField(field.label, field.value, field.range, field.kind === 'color-alpha');
+          return renderInputField(field.label, field.value, field.range, field.kind === 'number' ? 'number' : 'text', '', field.kind === 'number' ? { min: '0.001', step: '0.001' } : {});
         }).join('') + '</div>'
       : '';
     return '<div class="resource-fields">' + renderTextareaField('\u6587\u672c', item.value, item.valueRange, { clear: true }) + styleFields + '</div>';
@@ -710,19 +2152,24 @@ import {deriveResourceBindings} from './banner-model-view.js';
   }
 
   function renderAttributeField(field) {
-    if (field.kind === 'color') return renderColorField(field.label, field.value, field.range);
-    return renderInputField(field.label, field.value, field.range, field.kind === 'url' ? 'url' : 'text', field.kind === 'url' ? 'resource-url-input' : '');
+    if (field.kind === 'color' || field.kind === 'color-alpha') return renderColorField(field.label, field.value, field.range, field.kind === 'color-alpha');
+    return renderInputField(field.label, field.value, field.range, field.kind === 'url' ? 'url' : 'text', field.kind === 'url' ? 'resource-url-field' : '');
   }
 
-  function renderColorField(label, value, range) {
-    const parsed = parseColorValue(value || '');
-    return '<div class="color-field"><span class="color-field-label">' + escapeHtml(label) + '</span><span class="color-edit"><input class="color-swatch" type="color" data-edit-kind="color" data-focus-key="range:' + range.start + ':' + range.end + ':color" data-start="' + range.start + '" data-end="' + range.end + '" data-expected="' + escapeHtml(value) + '" data-alpha="' + escapeHtml(parsed.alpha) + '" value="' + escapeHtml(parsed.hex) + '"><input class="color-hex-input" data-edit-kind="range" data-color-alpha="1" data-focus-key="range:' + range.start + ':' + range.end + ':hex" data-start="' + range.start + '" data-end="' + range.end + '" data-expected="' + escapeHtml(value || '') + '" value="' + escapeHtml(parsed.full) + '" maxlength="9"></span></div>';
+  function renderColorField(label, value, range, allowsAlpha = false) {
+    const parsed = parseColorValue(value || '', allowsAlpha);
+    const alphaData = allowsAlpha ? ' data-alpha="' + escapeHtml(parsed.alpha || 'ff') + '"' : '';
+    const alphaInput = allowsAlpha ? '<input class="color-hex-input" aria-label="' + escapeHtml(label) + '（十六进制）" data-edit-kind="range" data-color-alpha="1" data-color-alpha-hex="1" data-focus-key="range:' + range.start + ':' + range.end + ':hex" data-start="' + range.start + '" data-end="' + range.end + '" data-expected="' + escapeHtml(value || '') + '" value="' + escapeHtml(parsed.full) + '" maxlength="9">' : '<input class="color-hex-input" aria-label="' + escapeHtml(label) + '（十六进制）" data-edit-kind="range" data-focus-key="range:' + range.start + ':' + range.end + ':hex" data-start="' + range.start + '" data-end="' + range.end + '" data-expected="' + escapeHtml(value || '') + '" value="' + escapeHtml(parsed.hex) + '" maxlength="7">';
+    if (!allowsAlpha) return '<div class="color-field"><span class="color-field-label">' + escapeHtml(label) + '</span><span class="color-edit"><span class="color-swatch"><input class="color-swatch-input" type="color" aria-label="' + escapeHtml(label) + '" data-edit-kind="color" data-focus-key="range:' + range.start + ':' + range.end + ':color" data-start="' + range.start + '" data-end="' + range.end + '" data-expected="' + escapeHtml(value) + '" value="' + escapeHtml(parsed.hex) + '"></span>' + alphaInput + '</span></div>';
+    const alphaPercent = Math.round(Number.parseInt(parsed.alpha || 'ff', 16) * 100 / 255);
+    const previewStyle = ' style="--alpha-preview-color:#' + escapeHtml(parsed.hex.slice(1) + (parsed.alpha || 'ff')) + '"';
+    return '<div class="color-field"><span class="color-field-label">' + escapeHtml(label) + '</span><span class="color-edit color-alpha-inline"><span class="color-alpha-swatch-frame"' + previewStyle + '><input class="color-swatch-input" type="color" aria-label="' + escapeHtml(label) + '" data-edit-kind="color-alpha" data-focus-key="range:' + range.start + ':' + range.end + ':color" data-start="' + range.start + '" data-end="' + range.end + '" data-expected="' + escapeHtml(value) + '"' + alphaData + ' value="' + escapeHtml(parsed.hex) + '"><span class="color-alpha-preview-fill"></span></span><label class="color-alpha-slider"><span>透明度</span><input type="range" min="0" max="100" value="' + alphaPercent + '" data-edit-kind="color-alpha-range" data-focus-key="range:' + range.start + ':' + range.end + ':alpha" data-start="' + range.start + '" data-end="' + range.end + '" data-expected="' + escapeHtml(value) + '"></label>' + alphaInput + '</span></div>';
   }
 
-  function parseColorValue(value) {
+  function parseColorValue(value, allowsAlpha = false) {
     const match = String(value || '').match(/^#([0-9a-f]{6})([0-9a-f]{2})?$/i);
-    if (!match) return { hex: '#000000', alpha: '', full: String(value || '') };
-    return { hex: '#' + match[1], alpha: match[2] || '', full: '#' + match[1] + (match[2] || '') };
+    if (!match) return { hex: '#000000', alpha: '', full: '#000000' };
+    return { hex: '#' + match[1], alpha: allowsAlpha ? (match[2] || '') : '', full: '#' + match[1] + (allowsAlpha ? (match[2] || '') : '') };
   }
 
   function normalizeAlpha(value) {
@@ -739,7 +2186,7 @@ import {deriveResourceBindings} from './banner-model-view.js';
 
   function renderInputField(label, value, range, type, className, options) {
     const constraints = options ? (options.min != null ? ' min="' + escapeHtml(options.min) + '"' : '') + (options.step != null ? ' step="' + escapeHtml(options.step) + '"' : '') : '';
-    return '<label>' + escapeHtml(label) + '<span class="resource-value-control"><input class="' + escapeHtml(className || '') + '" type="' + escapeHtml(type || 'text') + '" data-edit-kind="range" data-focus-key="range:' + range.start + ':' + range.end + ':input" data-start="' + range.start + '" data-end="' + range.end + '" data-expected="' + escapeHtml(value || '') + '" value="' + escapeHtml(value || '') + '"' + constraints + '>' + renderValueActions(value || '', range, options) + '</span></label>';
+    return '<label class="' + (className === 'resource-url-field' ? 'resource-url-field' : '') + '">' + escapeHtml(label) + '<span class="resource-value-control"><input class="' + escapeHtml(className === 'resource-url-field' ? 'resource-url-input' : (className || '')) + '" type="' + escapeHtml(type || 'text') + '" data-edit-kind="range" data-focus-key="range:' + range.start + ':' + range.end + ':input" data-start="' + range.start + '" data-end="' + range.end + '" data-expected="' + escapeHtml(value || '') + '" value="' + escapeHtml(value || '') + '"' + constraints + '>' + renderValueActions(value || '', range, options) + '</span></label>';
   }
 
   function renderTextareaField(label, value, range, options) {
@@ -752,10 +2199,11 @@ import {deriveResourceBindings} from './banner-model-view.js';
 
   function toFullImageUrl(value) {
     if (!value) return '';
+    if (NGA_ATTACH_ORIGIN_RE.test(value)) return ATTACH_BASE + '/' + value.replace(NGA_ATTACH_ORIGIN_RE, '');
     if (/^https?:\/\//i.test(value)) return value;
     if (value.startsWith('./')) return ATTACH_BASE + '/' + value.slice(2);
     if (/^\/mon_\d+\//i.test(value)) return ATTACH_BASE + value;
-    if (value.startsWith('/attachments/')) return 'https://img.nga.178.com' + value;
+    if (value.startsWith('/attachments/')) return ATTACH_BASE + value.slice('/attachments'.length);
     return value;
   }
 
@@ -768,24 +2216,29 @@ import {deriveResourceBindings} from './banner-model-view.js';
       .replace(/'/g, '&#39;');
   }
 
-  renderButton.addEventListener('click', function () { renderImmediately(); });
-  loginNgaButton.addEventListener('click', openLogin);
-  loadPostButton.addEventListener('click', loadPostFromUrl);
+  loadPostButton?.addEventListener('click', loadPostFromUrl);
   savePostButton.addEventListener('click', saveCurrentPost);
+  operationNoticeClose?.addEventListener('click', () => { operationNotice.hidden = true; });
+  reimportPostButton.addEventListener('click', reimportCurrentPost);
   resourceSort.value = resourceSortMode;
   resourceList.addEventListener('click', function(event){
     if(!currentModel)return;
-    const errorButton=event.target.closest('[data-locate-error]'); if(errorButton){const issue=currentModel.diagnostics.find(e=>e.id===errorButton.dataset.locateError);if(issue&&Number.isInteger(issue.from)&&Number.isInteger(issue.to))editor.setSelection(issue.from,issue.to,true);return;}
+    const errorButton=event.target.closest('[data-locate-error]'); if(errorButton){const issue=currentModel.diagnostics.find(e=>e.id===errorButton.dataset.locateError);if(issue&&Number.isInteger(issue.from)&&Number.isInteger(issue.to))locateCodeRange(issue.from,issue.to);return;}
     const row=event.target.closest('.resource-row[data-resource-id]'); if(row){selectResource(row.dataset.resourceId);return;}
   });
+  simpleBlockList?.addEventListener('click', function(event){ const disclosure=event.target.closest('[data-simple-disclosure]'); if(disclosure){const row=disclosure.closest('.simple-catalog-dir'),children=row.querySelector(':scope > .simple-tree-children'),open=children.hidden;children.hidden=!open;disclosure.setAttribute('aria-expanded',String(open));disclosure.setAttribute('aria-label',(open?'折叠 ':'展开 ')+(row.querySelector('.dir-name-static')?.textContent||''));disclosure.firstElementChild.textContent=open?'▼':'▶';simpleDirectoryOpenState.set(row.dataset.simpleDirectoryKey,open);return;} const select=event.target.closest('[data-simple-select]');if(!select)return;const row=select.closest('.simple-catalog-dir');selectedSimpleBlockId=row.dataset.simpleBlockId;simpleBlockList.querySelectorAll('.simple-catalog-dir').forEach(node=>node.classList.toggle('is-active',node.dataset.simpleBlockId===selectedSimpleBlockId));const tree=buildResourceTree(currentModel,currentResourceBindings),block=collectVisibleSimpleBlocks(tree).find(item=>item.logicalId===selectedSimpleBlockId);renderSimpleInspector(block); });
+  function activateRenameTrigger(event){const trigger=event.target.closest('.rename-trigger');if(!trigger)return false;if(event.type==='keydown'&&event.key!=='Enter'&&event.key!==' ')return false;event.preventDefault();const descriptor=descriptorFromElement(trigger);beginInlineRename(trigger,descriptor,trigger);return true;}
+  resourceInspector.addEventListener('click', activateRenameTrigger);resourceInspector.addEventListener('keydown',activateRenameTrigger);simpleInspector.addEventListener('click',activateRenameTrigger);simpleInspector.addEventListener('keydown',activateRenameTrigger);
   resourceInspector.addEventListener('click', function(event){
     const locate=event.target.closest('[data-locate-id]');
     if(!locate)return;
     const item=currentResourceBindings.find(r=>r.stableId===locate.dataset.locateId);
-    if(item)editor.setSelection(item.range.start,item.range.end,true);
+    if(item)locateCodeRange(item.range.start,item.range.end);
   });
 
-  init().catch(function (error) {
+  const appReadyPromise = init();
+  window.__NGA_APP_READY_PROMISE = appReadyPromise;
+  appReadyPromise.catch(function (error) {
     setStatus('初始化失败：' + error.message, true);
   });
 })();

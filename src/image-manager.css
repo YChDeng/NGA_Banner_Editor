@@ -1,23 +1,41 @@
-﻿.embedded-image-manager { --im-muted:var(--color-muted); --im-border:var(--color-border); --im-panel:var(--color-control-bg); --im-error:var(--color-error); color:var(--color-text); font:12px system-ui,-apple-system,"Segoe UI",sans-serif; }
+.embedded-image-manager { --im-muted:var(--color-muted); --im-border:var(--color-border); --im-panel:var(--color-control-bg); --im-error:var(--color-error); color:var(--color-text); font:12px system-ui,-apple-system,"Segoe UI",sans-serif; }
 .embedded-image-manager * { box-sizing:border-box; }
 .embedded-image-manager input,.embedded-image-manager button { min-height:30px; border:1px solid var(--im-border); border-radius:6px; background:var(--color-input-bg); color:var(--color-text); }
-.embedded-image-manager input { padding:4px 8px; }
+.embedded-image-manager input { padding:4px 9px; }
 .embedded-image-manager button { padding:4px 10px; cursor:pointer; }
 .embedded-image-manager button:disabled,.embedded-image-manager input:disabled { cursor:not-allowed; opacity:.45; }
-#imageStatus { color:var(--im-muted); }
-#imageStatus.error { color:var(--im-error); }
 .image-dropzone.dragover { border-color:var(--color-focus); background:color-mix(in srgb,var(--color-focus) 8%,var(--color-pane-bg)); }
 .image-gallery { min-height:0; overflow:auto; display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); align-content:start; gap:8px; padding:6px; }
 .image-gallery .empty { color:var(--im-muted); padding:12px; }
 .image-gallery .card { display:grid; gap:6px; padding:7px; border:1px solid var(--im-border); background:var(--im-panel); }
-.image-gallery .preview { position:relative; }
-.image-gallery .preview img { display:block; width:100%; height:112px; object-fit:contain; border-radius:5px; background:#111827; }
-.image-gallery .delete-image { position:absolute; top:5px; right:5px; width:27px; min-height:27px; padding:0; border-radius:50%; border-color:#ef4444; background:#ffffffdd; color:#dc2626; font-size:20px; line-height:1; }
-.image-gallery .delete-image:hover { background:#dc2626; color:white; }
-.image-gallery .url { overflow:hidden; color:var(--im-muted); font:11px "Cascadia Mono",Consolas,monospace; text-overflow:ellipsis; white-space:nowrap; }
+.image-gallery .preview { position:relative; display:flex; align-items:center; justify-content:center; height:112px; }
+/* flex:none keeps the element box equal to the painted picture; letting the image shrink as a
+   flex item would letterbox it and paint the checkerboard beyond the thumbnail. */
+.image-gallery .preview img { display:block; flex:none; width:auto; height:auto; max-width:100%; max-height:100%; border-radius:5px; background:var(--checkerboard); }
+.image-gallery .delete-image { --icon-cross-size:9px; --icon-cross-thickness:1.5px; position:absolute; z-index:2; top:4px; right:4px; width:24px; min-width:24px; height:24px; min-height:24px; padding:0; border:1px solid #ef4444; border-radius:50%; background:#ffffffdd; color:#dc2626; }
+.image-gallery .delete-image:hover,.image-gallery .delete-image:focus-visible { border-color:#dc2626; background:#dc2626; color:#fff; }
 .image-gallery .card input { width:100%; }
 .image-gallery.locked .card { opacity:.7; }
-@media (prefers-color-scheme:dark) { .image-gallery .delete-image { background:#111827dd; color:#f87171; } }
 
-.image-gallery .card[draggable="true"] { cursor:grab; }
-.image-gallery .card[draggable="true"]:active,.image-gallery .card.dragging { cursor:grabbing; opacity:.65; }
+.image-gallery .preview[draggable="true"] { cursor:grab; }
+.image-gallery .preview[draggable="true"]:active,.image-gallery .card.dragging { cursor:grabbing; opacity:.65; }
+
+.image-manager-hover-preview { display:none; position:fixed; z-index:10000; padding:0; border:2px solid var(--color-media-border); background:var(--checkerboard); box-shadow:0 8px 28px rgba(0,0,0,.5); pointer-events:none; }
+.image-manager-hover-preview.is-visible { display:inline-flex; }
+.image-manager-hover-preview img { display:block; max-width:min(58vw,680px); max-height:min(72vh,520px); object-fit:contain; background:var(--checkerboard); }
+
+.image-gallery .preview-failure { display:none; color:var(--im-error); text-align:center; padding:12px; }
+.image-gallery .preview.load-failed .preview-failure { display:block; }
+.image-gallery .preview.load-failed img { display:none; }
+@media (prefers-color-scheme:dark) { .image-gallery .delete-image { background:#111827dd; color:#f87171; } .image-gallery .delete-image:hover,.image-gallery .delete-image:focus-visible { background:#dc2626; color:#fff; } }
+
+.image-gallery { gap:7px; padding:7px; }
+.image-gallery .card { gap:6px; padding:6px; border-color:var(--line-soft,var(--im-border)); border-radius:5px; background:var(--surface-main,var(--im-panel)); box-shadow:none; content-visibility:auto; contain-intrinsic-size:180px 158px; }
+.image-gallery .preview { height:116px; overflow:hidden; border-radius:4px; background:color-mix(in srgb,var(--surface-subtle,var(--im-panel)) 78%,transparent); }
+.image-gallery .preview img { border-radius:4px; }
+.image-gallery .card input { height:28px; min-height:28px; padding:3px 7px; border-color:var(--line-strong,var(--im-border)); border-radius:4px; background:var(--surface-main,var(--color-input-bg)); }
+.image-gallery.locked .card { opacity:.58; }
+
+.embedded-image-manager :where(button,input):focus:not(:focus-visible) { outline:none!important; box-shadow:none!important; }
+.embedded-image-manager :where(button,input):focus-visible { outline:1px solid var(--accent-main,var(--color-focus))!important; outline-offset:1px; box-shadow:none!important; }
+@media (forced-colors:active) { .embedded-image-manager :where(button,input):focus-visible { outline-color:Highlight!important; } }

@@ -55,6 +55,53 @@ test('suffix Slot open/close token 原子重命名并保持路径',()=>{
  assert.equal(editor.history.undo(),true); assert.equal(editor.text,original);
 });
 
+test('StyleBlock 名称通过当前 token 原子写回',()=>{
+ const original='[comment // $++组][comment // $样式!属性][style color red][comment // $--组]';
+ const initial=model.buildBannerModel(original); const style=initial.styleBlocks[0];
+ assert.deepEqual(style.logicalPath,['组','样式']);
+ const editor=harness(original); editor.dispatch([style.source.nameTokenId,style.source.pairedNameTokenId].filter(Boolean).map(id=>renameReplacement(initial.tokensById[id],'新样式')),initial.generation);
+ const renamed=model.buildBannerModel(editor.text); assert.deepEqual(renamed.styleBlocks[0].logicalPath,['组','新样式']); assert.equal(renamed.styleBlocks[0].source.nameToken.name,'新样式');
+});
+
+test('style src 只替换 urlRange，保留其余 style 属性',()=>{
+ const original='[comment // $立绘][style width 10.7 height 3.2 src ./old.png]';
+ const initial=model.buildBannerModel(original); const slot=initial.slots[0];
+ assert.equal(slot.source.sourceKind,'src');
+ const editor=harness(original);
+ editor.dispatch([{start:slot.source.urlRange.start,end:slot.source.urlRange.end,value:'./new.png',expected:'./old.png'}],initial.generation);
+ assert.equal(editor.text,'[comment // $立绘][style width 10.7 height 3.2 src ./new.png]');
+ const updated=model.buildBannerModel(editor.text);
+ assert.equal(updated.slots[0].source.value,'./new.png');
+ assert.equal(updated.slots[0].source.sourceKind,'src');
+});
+
+test('清空 style src 后插槽仍在，写回只填 src 值',()=>{
+ const original='[comment // $立绘][style width 10.7 height 3.2 src ./old.png]';
+ const initial=model.buildBannerModel(original); const slot=initial.slots[0];
+ const editor=harness(original);
+ editor.dispatch([{start:slot.source.urlRange.start,end:slot.source.urlRange.end,value:'',expected:'./old.png'}],initial.generation);
+ assert.equal(editor.text,'[comment // $立绘][style width 10.7 height 3.2 src ]');
+ const cleared=model.buildBannerModel(editor.text);
+ assert.equal(cleared.slots.length,1);
+ assert.equal(cleared.slots[0].source.sourceKind,'src');
+ assert.equal(cleared.slots[0].source.value,'');
+ assert.equal(cleared.slots[0].source.urlRange.start,cleared.slots[0].source.urlRange.end);
+ editor.dispatch([{start:cleared.slots[0].source.urlRange.start,end:cleared.slots[0].source.urlRange.end,value:'./new.png',expected:''}],cleared.generation);
+ assert.equal(editor.text,'[comment // $立绘][style width 10.7 height 3.2 src ./new.png]');
+});
+
+test('清空位于属性中间的 style src 后仍可填回',()=>{
+ const original='[comment // $立绘][style src ./old.png width 10 height 3]';
+ const initial=model.buildBannerModel(original);
+ const editor=harness(original);
+ editor.dispatch([{start:initial.slots[0].source.urlRange.start,end:initial.slots[0].source.urlRange.end,value:'',expected:'./old.png'}],initial.generation);
+ assert.equal(editor.text,'[comment // $立绘][style src  width 10 height 3]');
+ const cleared=model.buildBannerModel(editor.text);
+ assert.equal(cleared.slots[0].source.value,'');
+ editor.dispatch([{start:cleared.slots[0].source.urlRange.start,end:cleared.slots[0].source.urlRange.end,value:'./new.png',expected:''}],cleared.generation);
+ assert.equal(editor.text,'[comment // $立绘][style src ./new.png width 10 height 3]');
+});
+
 test('图片 Slot clear/default 使用真实 valueRange 并支持 undo redo',()=>{
  const defaultUrl='./default.webp';
  const original='[comment // $#图!图片 = '+defaultUrl+']\n[comment // $图][img]manual.webp[/img]';

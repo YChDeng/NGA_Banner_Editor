@@ -1,19 +1,36 @@
-﻿const { contextBridge, ipcRenderer } = require('electron');
+const { clipboard, contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('bbcodePreview', {
   readSample: () => ipcRenderer.invoke('sample:read'),
   getPaths: () => ipcRenderer.invoke('app:paths'),
+  openExternal: (href) => ipcRenderer.invoke('app:open-external', href),
+  showContextMenu: (payload) => ipcRenderer.send('app:context-menu', payload),
   openLogin: () => ipcRenderer.invoke('auth:open-login'),
   authStatus: () => ipcRenderer.invoke('auth:status'),
+  onAuthState: (callback) => ipcRenderer.on('auth:state', (_event, state) => callback(state)),
+  onLoginSuccess: (callback) => ipcRenderer.on('auth:login-success', () => callback()),
   loadPost: (postUrl) => ipcRenderer.invoke('post:load', postUrl),
-  savePost: (content) => ipcRenderer.invoke('post:save', content),
+  inspectPost: (postUrl) => ipcRenderer.invoke('post:inspect', postUrl),
+  savePost: (content, subject) => ipcRenderer.invoke('post:save', content, subject),
+  setTopicPin: (settings) => ipcRenderer.invoke('post:set-pin', settings),
+  unloadPost: () => ipcRenderer.invoke('post:unload'),
   loadMediaPost: (postUrl) => ipcRenderer.invoke('media:load-post', postUrl),
+  unloadMediaPost: () => ipcRenderer.invoke('media:unload'),
   mediaState: () => ipcRenderer.invoke('media:state'),
+  listMediaFloors: () => ipcRenderer.invoke('media:list-floors'),
+  selectMediaFloor: (pid) => ipcRenderer.invoke('media:select-floor', pid),
+  createMediaFloor: () => ipcRenderer.invoke('media:create-floor'),
+  saveMediaSubject: (subject) => ipcRenderer.invoke('media:subject', subject),
+  onMediaFloors: (callback) => ipcRenderer.on('media:floors', (_event, state) => callback(state)),
   uploadMedia: (payload) => ipcRenderer.invoke('media:upload', payload),
+  uploadMediaToBanner: (files) => ipcRenderer.invoke('media:upload', { target: 'main', files }),
   deleteMedia: (payload) => ipcRenderer.invoke('media:delete', payload),
   nameMedia: (payload) => ipcRenderer.invoke('media:name', payload),
-  onMediaContent: (callback) => ipcRenderer.on('media:content', (_event, content) => callback(content)),
+  onMediaContent: (callback) => ipcRenderer.on('media:content', (_event, context) => callback(context)),
   saveCooldownState: () => ipcRenderer.invoke('post-save:cooldown-state'),
   onSaveCooldown: (callback) => ipcRenderer.on('post-save:cooldown', (_event, state) => callback(state)),
-  onMediaOperationState: (callback) => ipcRenderer.on('media:operation-state', (_event, state) => callback(state))
+  onMediaOperationState: (callback) => ipcRenderer.on('media:operation-state', (_event, state) => callback(state)),
+  readClipboardText: () => clipboard.readText(),
+  writeClipboardText: (text) => clipboard.writeText(String(text == null ? '' : text)),
+  onMenuAction: (callback) => ipcRenderer.on('app:menu-action', (_event, action) => callback(action))
 });

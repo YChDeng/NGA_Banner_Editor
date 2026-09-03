@@ -1,0 +1,55 @@
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const test = require('node:test');
+
+const pkg = require('../package.json');
+const main = fs.readFileSync('src/main.js', 'utf8');
+const html = fs.readFileSync('src/index.html', 'utf8');
+const icon = fs.readFileSync('assets/icon.svg', 'utf8');
+const releaseClean = fs.readFileSync('scripts/release-clean.js', 'utf8');
+
+test('release metadata uses the formal product name and version', () => {
+  assert.equal(pkg.productName, 'NGA Banner Editor');
+  assert.equal(pkg.version, '1.0.0');
+  assert.equal(pkg.devDependencies.electron, '43.0.0');
+  assert.match(main, /const APP_NAME = 'NGA Banner Editor'/);
+  assert.match(main, /const APP_ID = 'com\.ngabannereditor\.app'/);
+  assert.match(main, /app\.setName\(APP_NAME\)/);
+  assert.match(main, /app\.setAboutPanelOptions\(/);
+  assert.match(main, /applicationVersion: app\.getVersion\(\)/);
+});
+
+test('release icon follows the NGA preview palette and Lucide pencil geometry', () => {
+  assert.match(icon, /fill="#f5e8cb"/);
+  assert.match(icon, /stroke="#591804"/);
+  assert.match(icon, /M21\.174 6\.812/);
+  assert.doesNotMatch(icon, /gradient|filter|<text/i);
+});
+
+test('packaging includes only runtime sources and preview dependencies', () => {
+  const files = pkg.build.files;
+  assert.deepEqual(pkg.build.mac.target, ['dmg', 'zip']);
+  assert.deepEqual(pkg.build.win.target, ['portable']);
+  assert.equal(pkg.build.asar, true);
+  assert.equal(pkg.build.mac.identity, null);
+  assert.equal(pkg.build.mac.hardenedRuntime, false);
+  for (const required of ['src/**/*', 'dist/**/*', 'img4.nga.178.com/common_res/js_bbscode_core.js']) {
+    assert.ok(files.includes(required), `missing runtime path: ${required}`);
+  }
+  const manifest = JSON.stringify(pkg.build);
+  for (const excluded of ['test_picture', 'tests/**/*', 'tmp/**/*', 'docs/**/*']) {
+    assert.ok(!manifest.includes(excluded), `development path must not be packaged: ${excluded}`);
+  }
+  assert.doesNotMatch(manifest, /nsis/i);
+  assert.match(pkg.scripts['release:mac'], /--mac --universal && npm run release:clean/);
+  assert.match(pkg.scripts['release:win'], /--win --x64 && npm run release:clean/);
+  assert.match(pkg.scripts['release:all'], /release:clean && npm run release:checksums/);
+  assert.match(releaseClean, /'builder-effective-config\.yaml'/);
+});
+
+test('image manager setup uses the complete user-facing term', () => {
+  assert.match(html, /id="imageManagerSetup"[^>]*>设置图片资源帖<\/button>/);
+  assert.doesNotMatch(html, />设置图资源帖<\/button>/);
+});

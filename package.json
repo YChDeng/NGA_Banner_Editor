@@ -1,6 +1,7 @@
 {
   "name": "nga-bbcode-preview",
-  "version": "0.1.0",
+  "productName": "NGA Banner Editor",
+  "version": "1.0.0",
   "private": true,
   "description": "Local Electron GUI for previewing NGA BBCode.",
   "main": "src/main.js",
@@ -8,13 +9,55 @@
     "build:renderer": "esbuild src/renderer-entry.js --bundle --platform=browser --format=iife --loader:.ttf=file --loader:.css=css --outfile=dist/renderer.js && esbuild src/monaco-worker.js --bundle --platform=browser --format=iife --outfile=dist/monaco-worker.js",
     "test": "node --test tests/*.test.js",
     "start": "npm run build:renderer && electron .",
-    "benchmark": "node scripts/benchmark.js"
+    "benchmark": "node scripts/benchmark.js",
+    "verify": "npm test && npm run build:renderer && npm run benchmark && git diff --check",
+    "release:mac": "npm run build:renderer && electron-builder --mac --universal && npm run release:clean",
+    "release:win": "npm run build:renderer && electron-builder --win --x64 && npm run release:clean",
+    "release:clean": "node scripts/release-clean.js",
+    "release:checksums": "node scripts/release-checksums.js",
+    "release:all": "npm run verify && electron-builder --mac --universal && electron-builder --win --x64 && npm run release:clean && npm run release:checksums"
   },
   "devDependencies": {
-    "electron": "latest",
-    "esbuild": "^0.28.1"
-  },
-  "dependencies": {
+    "electron": "43.0.0",
+    "electron-builder": "26.15.3",
+    "esbuild": "^0.28.1",
+    "lucide": "^1.35.0",
     "monaco-editor": "^0.55.1"
+  },
+  "build": {
+    "appId": "com.ngabannereditor.app",
+    "asar": true,
+    "directories": {
+      "buildResources": "assets",
+      "output": "release"
+    },
+    "files": [
+      "src/**/*",
+      "dist/**/*",
+      "img4.nga.178.com/common_res/js_commonLib.js",
+      "img4.nga.178.com/common_res/js_commonui.js",
+      "img4.nga.178.com/common_res/js_bbscode_core.js",
+      "img4.nga.178.com/ngabbs/nga_classic/css_default.css",
+      "img4.nga.178.com/ngabbs/nga_classic/js_color.js",
+      "img4.nga.178.com/ngabbs/nga_classic/js_bbscode_smiles.js"
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "assets/icon.svg",
+      "identity": null,
+      "hardenedRuntime": false,
+      "artifactName": "NGA-Banner-Editor-${version}-mac-${arch}.${ext}",
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "win": {
+      "icon": "assets/icon.svg",
+      "artifactName": "NGA-Banner-Editor-${version}-windows-${arch}-portable.${ext}",
+      "target": [
+        "portable"
+      ]
+    }
   }
 }

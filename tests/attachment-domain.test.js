@@ -1,4 +1,4 @@
-﻿const test = require('node:test');
+const test = require('node:test');
 const assert = require('node:assert/strict');
 const { buildAttachmentCatalog, buildMediaView, mergeAttachmentImages, nameImage, normalizeManagedImages, parseAttachment, parseImageReference, removeImage, scanManagedImages, scanPostImages } = require('../src/attachment-domain');
 
@@ -24,8 +24,15 @@ test('parses attachurl and derives variants from thumb bits', () => {
   const item = parseAttachment({ attachurl: '/mon_202607/10/example.webp', type: 'img', thumb: 64|32|16|8, aid: 'aid', name: 'display-name', url_utf8_org_name: 'bg.webp' });
   assert.equal(item.url, './mon_202607/10/example.webp');
   assert.equal(item.id, 'aid');
-  assert.equal(item.variants.medium, './mon_202607/10/example.webp.,medium.jpg');
-  assert.equal(item.variants.thumbTiny, './mon_202607/10/example.webp.,thumb_ss.jpg');
+  assert.equal(item.variants.medium, './mon_202607/10/example.webp.medium.jpg');
+  assert.equal(item.variants.thumb, './mon_202607/10/example.webp.thumb.jpg');
+  assert.equal(item.variants.thumbSmall, './mon_202607/10/example.webp.thumb_s.jpg');
+  assert.equal(item.variants.thumbTiny, './mon_202607/10/example.webp.thumb_ss.jpg');
+});
+
+test('generated variant urls match the suffix form NGA uses for img src', () => {
+  const item = parseAttachment({ attachurl: '/mon_202607/10/example.webp', type: 'img', thumb: 64|32|16|8 });
+  for (const url of Object.values(item.variants)) assert.ok(!url.includes('.,'), `variant must not use the comma form: ${url}`);
 });
 
 test('attachment catalog deduplicates response forms by identity', () => {
@@ -113,4 +120,27 @@ test('any final underscore marks an attachment as a deletion remnant', () => {
     assert.equal(reference.isDeletionRemnant, true);
     assert.equal(buildAttachmentCatalog([{ attachurl: '/mon_202607/16/example.' + suffix, type: 'img' }]).length, 0);
   }
+});
+
+
+test('keeps the source host as metadata but derives variants from the canonical path', () => {
+  const item = parseAttachment({ attachurl: 'https://img4.nga.178.com/attachments/mon_202607/10/example.webp', thumb: '112', isImg: true });
+  assert.equal(item.url, './mon_202607/10/example.webp');
+  assert.equal(item.sourceUrl, 'https://img4.nga.178.com/attachments/mon_202607/10/example.webp');
+  assert.equal(item.variants.thumbSmall, './mon_202607/10/example.webp.thumb_s.jpg');
+  assert.equal(item.variants.medium, './mon_202607/10/example.webp.medium.jpg');
+});
+
+// Some NGA CDN hosts (notably img.ngacn.cc) serve an untrusted certificate, so variants must
+// never pin an absolute host that the renderer would then be unable to reach over TLS.
+test('variants stay host-agnostic even when NGA reports an unreachable CDN host', () => {
+  const item = parseAttachment({ attachurl: 'https://img.ngacn.cc/attachments/mon_202607/10/example.webp', thumb: 112, isImg: true });
+  for (const url of Object.values(item.variants)) assert.ok(url.startsWith('./'), `variant must stay relative: ${url}`);
+});
+
+test('infers images from URL extensions and accepts safe encoded thumb values', () => {
+  assert.equal(parseAttachment({ attachurl: '/mon_202607/10/a.png' }).type, 'img');
+  assert.equal(parseAttachment({ attachurl: '/mon_202607/10/a.png', thumb: '0x60' }).thumbBits, 0x60);
+  assert.equal(parseAttachment({ attachurl: '/mon_202607/10/a.png', thumb: '9999' }).thumbBits, 0);
+  assert.equal(parseAttachment({ attachurl: '/mon_202607/10/a.png', thumb: '12abc' }).thumbBits, 0);
 });

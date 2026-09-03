@@ -20,6 +20,8 @@
 - `slots`：ImageSlot、TextSlot 和 LinkSlot 的集合。
 - `styleBlocks`：`!属性` 声明形成的 StyleBlock 集合。
 - `defaultDeclarations`：文档级图片默认声明。
+- `mediaPostDeclarations`：`图片素材库` 指令的源码顺序声明。
+- `defaultMediaPostUrl`：最后一个非空图片素材库声明的帖子地址，未声明时为空字符串。
 - `diagnostics`：结构、冲突和默认值相关的诊断。
 - `tokensById`：扩展标记及其配对关系的索引。
 
@@ -31,7 +33,7 @@
 
 Block 是逻辑容器。前缀栈（`++名称` / `--名称`）和后缀栈（`名称++` / `名称--`）共同形成资源路径。对普通图片、文本和链接资源，完整路径最后一级是 Slot 名，之前的所有段都是 Block。
 
-同一父 Block 下、名称相同的 Block 按逻辑路径合并。每个目录段会在 `sourceOccurrences` 中保留源码来源，因此一个 Block 可以对应多组分离的打开和关闭标记。没有命名 comment 的资源进入保留逻辑 ID 为 `__system_uncategorized__` 的虚拟 Block。
+同一父 Block 下、名称相同的 Block 按逻辑路径合并。每个目录段会在 `sourceOccurrences` 中保留源码来源，因此一个 Block 可以对应多组分离的打开和关闭标记。没有命名 comment 的图片、文本和链接进入保留逻辑 ID 为 `__system_uncategorized__` 的虚拟 Block「未分类」。孤立的未命名图片和文本各自成为一个只包含一个 Slot 的子 Block；成对的 `[url]...[/url]` 会在「未分类」下再形成一个子 Block，包含这个链接本身以及被包裹的图片、文本。未分类资源若带有普通 comment（不是 `[comment // $...]` 扩展语法），显示名称优先使用该 comment：孤立图片和文本看同一行，`[url]...[/url]` 子 Block 看包裹内部。否则，文本插槽以及内部含有文本的未分类 Block 仍用第一条可见文本作为显示名称。只有 NGA BBCode 与扩展语法中的合法标签会从文本中拆出；`[okok]` 这类未知方括号按普通文本保留。
 
 ### 3.2 Slot
 
@@ -39,13 +41,15 @@ Slot 的唯一键由“父 Block 逻辑路径 + 资源类型 + Slot 名称”组
 
 正常 Slot 只有一个有效 `source`。如果出现相同唯一键，后来的来源不会覆盖前者，而是加入 `slot.conflicts`，并生成 `duplicate-slot` 诊断。冲突来源仍保留精确的源码范围、行号、Slot ID 和资源来源，供界面定位。
 
-ImageSlot 的 `source` 还会保存精确的 `urlRange`，因此拖放图片或编辑图片 URL 时可以只替换 URL，不破坏 `img` 或 `dybg` 的其他结构。
+ImageSlot 的 `source` 还会保存精确的 `urlRange`，因此拖放图片或编辑图片 URL 时可以只替换 URL，不破坏 `img`、`dybg` 或 `[style]` / `[fixsize]` 里 `src` 的其他结构。
 
 ### 3.3 StyleBlock
 
 `[comment // $名称!属性]` 不形成 Slot，而形成 StyleBlock。StyleBlock 保存属性类型、原始标签内容和可编辑字段。其父路径依据 `!属性` comment 的位置派生，suffix 场景遵循同一规则。
 
-## 4. 图片默认声明和派生状态
+## 4. 图片素材库和默认声明
+
+`[comment // $#图片素材库 = NGA 帖子地址]` 是文档级图片素材库声明。它不会作用于 Slot；设置帖子窗口在检查版头帖时读取 `defaultMediaPostUrl`，把最后一个有效地址自动填入图片帖栏（用户已手动填写时不覆盖）。打开版头帖本身不再自动导入图片帖。多个非空声明按源码顺序覆盖，最后一个生效。
 
 `[comment // $#名称!图片 = 值]` 是文档级图片默认声明。相同名称重复声明时按源码顺序处理，最后一个声明生效；被覆盖的声明会记录 `shadowedByTokenId`，生效声明会记录 `shadowsTokenId`，并生成 `shadowed-default` 警告。
 
@@ -97,7 +101,7 @@ flowchart LR
 - 同名图片默认声明被后声明覆盖，产生 `shadowed-default` 警告。
 - 同一父路径、类型和名称重复，产生 `duplicate-slot` 错误。
 
-未命名的 `dybg`、`img` 和 `url` 会进入“未分类”虚拟 Block。它们可以被查看和编辑，但没有可重命名的扩展 token。
+未命名的 `dybg`、`img`、`src`、可见文本和 `url` 会进入「未分类」虚拟 Block。孤立的图片和文本各自成为一个只包含一个 Slot 的子 Block；`[url]...[/url]` 包裹形成子 Block，内含链接及被包裹的图片、文本。显示名称优先使用普通 comment（孤立图片/文本看同一行，url 子 Block 看包裹内部），否则文本类仍用第一条可见文本。它们可以在快速和高级模式中查看和编辑，但没有可重命名的扩展 token。快速模式中「未分类」默认折叠。
 
 ## 7. 资源视图派生
 

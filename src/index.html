@@ -2,61 +2,167 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data: about:; worker-src 'self' blob:; img-src 'self' file: data: about: http: https:; style-src 'self' 'unsafe-inline' file:; script-src 'self' 'unsafe-inline' file:; connect-src 'self' file:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data: about:; worker-src 'self' blob:; img-src 'self' file: data: about: http: https: nga-img:; style-src 'self' 'unsafe-inline' file:; script-src 'self' 'unsafe-inline' file:; connect-src 'self' file:;">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>NGA Banner Editor</title>
   <link rel="stylesheet" href="../img4.nga.178.com/ngabbs/nga_classic/css_default.css">
   <link rel="stylesheet" href="./app.css">
   <link rel="stylesheet" href="./image-manager.css">
   <link rel="stylesheet" href="../dist/renderer.css">
+  <link rel="stylesheet" href="./chrome.css">
 </head>
 <body>
-  <main class="app-shell">
-    <header class="global-bar"><div class="app-mark">NGA</div><div class="global-account"><span id="authStatus">NGA</span><button id="loginNga" type="button">&#30331;&#24405;</button></div></header>
+  <main class="app-shell" id="appShell">
     <section class="preview-pane">
-      <div class="preview-toolbar"><strong>&#39044;&#35272;</strong><span id="previewStatus">Chromium</span></div>
       <div id="previewHost" class="preview-host"><div id="preview" class="ubbcode preview-content"></div></div>
     </section>
-    <div class="main-resizer" title="Resize preview"></div>
+    <div class="main-resizer adjustable-separator" title="调整预览区域高度"><span class="separator-grip" aria-hidden="true"></span></div>
     <section class="workbench-pane">
+      <header class="toolbar main-toolbar">
+        <div class="toolbar-leading">
+          <div class="editor-tabs" role="tablist" aria-label="编辑模式">
+            <button id="simpleModeTab" class="editor-tab is-active" role="tab" aria-selected="true" aria-controls="simpleModePanel">&#24555;&#36895;</button>
+            <button id="advancedModeTab" class="editor-tab" role="tab" aria-selected="false" aria-controls="advancedModePanel">&#39640;&#32423;</button>
+            <button id="codeModeTab" class="editor-tab" role="tab" aria-selected="false" aria-controls="codeModePanel">&#20195;&#30721;</button>
+          </div>
+        </div>
+        <div class="toolbar-actions">
+          <button id="changePost" class="post-context-action" type="button"><i data-lucide="folder-open" aria-hidden="true"></i><span id="changePostLabel">打开帖子</span></button>
+          <div id="bannerSubjectControl" class="banner-subject-control">
+            <button id="bannerSubjectDisplay" class="banner-subject-display" type="button" disabled aria-disabled="true"><span id="bannerSubjectText">未打开版头帖</span></button>
+            <input id="bannerSubjectInput" class="banner-subject-input" type="text" maxlength="100" aria-label="版头帖标题" placeholder="版头帖标题" autocomplete="off" hidden>
+          </div>
+          <button id="reimportPost" class="banner-action" type="button" disabled><i data-lucide="refresh-cw" aria-hidden="true"></i><span>重新读取</span></button>
+          <button id="savePost" class="banner-action" type="button" disabled><i data-lucide="send" aria-hidden="true"></i><span id="savePostLabel">&#21457;&#24067;&#20462;&#25913;</span></button>
+          <button id="setTopicPin" class="banner-action" type="button" title="设置置顶" disabled><i data-lucide="arrow-up-to-line" aria-hidden="true"></i><span>设置置顶</span></button>
+        </div>
+      </header>
       <section class="editor-pane">
-        <header class="toolbar main-toolbar">
-          <div class="actions editor-actions">
-            <input id="postUrl" type="url" placeholder="read.php?tid=...">
-            <button id="loadPost" type="button">&#23548;&#20837;&#24086;&#23376;</button>
-            <button id="savePost" type="button">&#21457;&#24067;&#20462;&#25913;</button>
-            <button id="render" type="button">&#21047;&#26032;</button>
-            <span id="postStatus" class="post-status">&#26410;&#23548;&#20837;&#24086;&#23376;</span>
+        <section id="codeModePanel" class="editor-mode-panel" role="tabpanel" aria-labelledby="codeModeTab" hidden><div class="source-editor"><div id="source" aria-label="BBCode 源码编辑器"></div></div></section>
+        <section id="simpleModePanel" class="editor-mode-panel" role="tabpanel" aria-labelledby="simpleModeTab">
+          <section class="resource-panel"><div class="simple-workspace"><nav id="simpleBlockList" class="resource-list simple-block-list" aria-label="&#31616;&#26131;&#21306;&#22359;"></nav><aside id="simpleInspector" class="resource-inspector simple-inspector"><div class="resource-inspector-empty">&#20174;&#24038;&#20391;&#36873;&#25321;&#21306;&#22359;&#20197;&#32534;&#36753;</div></aside></div></section>
+        </section>
+        <section id="advancedModePanel" class="editor-mode-panel" role="tabpanel" aria-labelledby="advancedModeTab" hidden>
+          <section class="resource-panel"><div class="advanced-workspace"><div class="advanced-tree"><div class="resource-tools" id="resourceTools" hidden><div class="resource-tools-search"><input id="resourceSearch" type="search" placeholder="&#25628;&#32034;&#36164;&#28304;" aria-label="&#25628;&#32034;&#36164;&#28304;"></div><div class="resource-tools-options"><select id="resourceTypeFilter" aria-label="&#36164;&#28304;&#31867;&#22411;"><option value="all">&#20840;&#37096;&#31867;&#22411;</option><option value="image">&#22270;&#29255;</option><option value="url">URL</option><option value="text">&#25991;&#26412;</option><option value="attr">&#23646;&#24615;</option></select><select id="resourceSort" aria-label="&#25490;&#24207;"><option value="default">&#40664;&#35748;&#25490;&#24207;</option><option value="name-asc">&#21517;&#31216;&#21319;&#24207;</option><option value="name-desc">&#21517;&#31216;&#38477;&#24207;</option></select></div></div><nav id="resourceList" class="resource-list" aria-label="&#36164;&#28304;&#26641;"></nav></div><aside id="resourceInspector" class="resource-inspector"><div class="resource-inspector-empty">&#20174;&#24038;&#20391;&#36873;&#25321;&#36164;&#28304;&#20197;&#32534;&#36753;</div></aside></div></section>
+        </section>
+      </section>
+      <div id="workbenchSeparator" class="workbench-separator adjustable-separator" role="separator" aria-label="调整编辑区域与图片资源管理器大小" aria-orientation="vertical" tabindex="0"><span class="separator-grip" aria-hidden="true"></span></div>
+      <section id="embeddedImageManager" class="embedded-image-manager">
+        <header class="image-panel-title">
+          <div class="image-panel-context">
+            <span class="image-panel-kind">图片资源帖</span>
+            <button id="imageManagerChange" class="image-panel-action image-panel-icon-action" type="button" title="打开帖子" aria-label="打开帖子"><i data-lucide="folder-open" aria-hidden="true"></i></button>
+            <div id="imageSubjectControl" class="image-subject-control">
+              <button id="imageManagerTitle" class="panel-label image-subject-display" type="button" disabled aria-disabled="true" data-tooltip-kind="path"><span id="imageSubjectText">未设置</span></button>
+              <input id="imageSubjectInput" class="image-subject-input" type="text" maxlength="100" aria-label="图片资源帖当前楼层标题" placeholder="帖子标题" autocomplete="off" hidden>
+            </div>
+            <button id="imageManagerRefresh" class="image-panel-action image-panel-icon-action" type="button" title="重新读取" aria-label="重新读取" disabled><i data-lucide="refresh-cw" aria-hidden="true"></i></button>
+          </div>
+          <div class="media-floor-actions">
+            <div id="mediaFloorPicker" class="media-floor-picker">
+              <button id="mediaFloorTrigger" class="media-floor-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" disabled>主题层</button>
+              <div id="mediaFloorPopup" class="media-floor-popup" hidden>
+                <input id="mediaFloorSearch" type="search" placeholder="搜索楼层、作者或标题" aria-label="搜索楼层、作者或标题" autocomplete="off">
+                <button id="mediaFloorAdd" class="media-floor-create" type="button" disabled><span class="media-floor-create-icon" aria-hidden="true"><i data-lucide="plus"></i></span><span>添加回复楼层</span></button>
+                <div id="mediaFloorList" class="media-floor-list" role="listbox" aria-label="图片资源帖楼层"></div>
+                <button id="mediaFloorRetry" class="media-floor-retry" type="button" hidden>重新读取楼层</button>
+              </div>
+            </div>
           </div>
         </header>
-        <div class="editor-tabs" role="tablist" aria-label="Editor mode">
-          <button id="codeModeTab" class="editor-tab is-active" role="tab" aria-selected="true" aria-controls="codeModePanel">&#20195;&#30721;&#27169;&#24335;</button>
-          <button id="advancedModeTab" class="editor-tab" role="tab" aria-selected="false" aria-controls="advancedModePanel">&#39640;&#32423;&#27169;&#24335;</button>
+        <div id="imageManagerEmpty" class="image-manager-empty" hidden>
+          <div class="image-manager-empty-body">
+            <strong>&#26410;&#35774;&#32622;&#22270;&#29255;&#36164;&#28304;&#24086;</strong>
+            <span>&#35774;&#32622;&#21518;&#21487;&#22312;&#36825;&#37324;&#19978;&#20256;&#21644;&#31649;&#29702;&#22270;&#29255;&#36164;&#28304;&#12290;</span>
+            <button id="imageManagerSetup" type="button">设置图片资源帖</button>
+          </div>
         </div>
-        <section id="codeModePanel" class="editor-mode-panel" role="tabpanel" aria-labelledby="codeModeTab"><div class="source-editor"><div id="source" aria-label="BBCode editor"></div></div></section>
-        <section id="advancedModePanel" class="editor-mode-panel" role="tabpanel" aria-labelledby="advancedModeTab" hidden>
-          <section class="resource-panel"><header class="resource-panel-title"><span>&#36164;&#28304; <strong id="resourceCount">0</strong></span><div class="resource-tools"><input id="resourceSearch" type="search" placeholder="&#25628;&#32034;&#21517;&#31216;&#25110;&#36335;&#24452;" aria-label="&#25628;&#32034;&#36164;&#28304;"><select id="resourceTypeFilter" aria-label="&#36164;&#28304;&#31867;&#22411;"><option value="all">&#20840;&#37096;&#31867;&#22411;</option><option value="image">&#22270;&#29255;</option><option value="url">URL</option><option value="text">&#25991;&#26412;</option><option value="attr">&#23646;&#24615;</option></select><select id="resourceSort" aria-label="&#25490;&#24207;"><option value="default">&#40664;&#35748;&#25490;&#24207;</option><option value="name-asc">&#21517;&#31216;&#21319;&#24207;</option><option value="name-desc">&#21517;&#31216;&#38477;&#24207;</option></select></div></header><div class="advanced-workspace"><nav id="resourceList" class="resource-list" aria-label="&#36164;&#28304;&#26641;"></nav><aside id="resourceInspector" class="resource-inspector"><div class="resource-inspector-empty">&#20174;&#24038;&#20391;&#36873;&#25321;&#36164;&#28304;&#20197;&#32534;&#36753;</div></aside></div></section>
-        </section>
-        <footer id="status" class="status">&#20934;&#22791;&#23601;&#32490;</footer>
-      </section>
-      <section id="embeddedImageManager" class="embedded-image-manager">
-        <header class="image-panel-title"><strong>NGA &#22270;&#29255;&#31649;&#29702;</strong></header>
-        <section class="image-post-loader"><input id="imagePostUrl" type="url" placeholder="read.php?tid=..."><button id="imageLoadPost" type="button">&#23548;&#20837;&#24086;&#23376;</button><span id="imageStatus">&#26410;&#23548;&#20837;&#24086;&#23376;</span></section>
-        <section id="imageDropzone" class="image-dropzone"><strong>&#25302;&#25918;&#22270;&#29255;&#21040;&#36825;&#37324;</strong><span>WebP / GIF, no watermark</span><input id="imageFileInput" type="file" accept="image/*" multiple></section>
+        <input id="postUrl" type="hidden" value="">
+        <input id="imagePostUrl" type="hidden" value="">
+        <section id="imageDropzone" class="image-dropzone"><strong>将图片拖放到这里上传</strong><input id="imageFileInput" type="file" accept="image/*" multiple></section>
         <section id="imageGallery" class="image-gallery"></section>
       </section>
     </section>
+    <footer id="statusbar" class="statusbar" aria-label="&#24212;&#29992;&#29366;&#24577;&#26639;">
+      <button id="mainPostStatus" class="statusbar-item" type="button" data-tooltip-kind="path">&#29256;&#22836;&#24086;&#65306;&#26410;&#35774;&#32622;</button>
+      <button id="mediaPostStatus" class="statusbar-item" type="button" data-tooltip-kind="path">&#22270;&#29255;&#36164;&#28304;&#24086;&#65306;&#26410;&#35774;&#32622;</button>
+      <output id="unpublishedStatus" class="statusbar-item statusbar-unpublished" aria-live="polite">待发布修改：无</output>
+      <output id="statusMessage" class="statusbar-message" data-tooltip-kind="path" aria-live="polite"></output>
+      <button id="errorStatus" class="statusbar-item statusbar-errors" type="button" data-tooltip-kind="path" aria-expanded="false" aria-controls="errorDetailsPopover">&#38169;&#35823;&#65306;0</button>
+      <button id="loginStatus" class="statusbar-item statusbar-login" type="button" data-tooltip-kind="path">NGA&#65306;&#26816;&#26597;&#20013;</button>
+    </footer>
   </main>
+  <section id="errorDetailsPopover" class="error-details-popover" role="dialog" aria-labelledby="errorDetailsTitle" hidden>
+    <header class="error-details-header">
+      <strong id="errorDetailsTitle">错误详情</strong>
+      <button id="errorDetailsClose" class="error-details-close icon-cross" type="button" aria-label="关闭错误详情"></button>
+    </header>
+    <div id="errorDetailsList" class="error-details-list" role="list"></div>
+  </section>
+  <section id="operationNotice" class="operation-notice" role="status" aria-live="polite" aria-atomic="true" hidden>
+    <span class="operation-notice-mark" aria-hidden="true"></span>
+    <span class="operation-notice-copy"><strong id="operationNoticeTitle"></strong><span id="operationNoticeMessage"></span></span>
+    <button id="operationNoticeClose" class="operation-notice-close icon-cross" type="button" aria-label="关闭通知"></button>
+    <span class="operation-notice-progress" aria-hidden="true"><span id="operationNoticeProgress"></span></span>
+  </section>
+  <section id="loginGate" class="login-gate is-checking" role="dialog" aria-modal="true" aria-busy="true" aria-labelledby="loginGateTitle"><div class="login-gate-card"><div class="login-gate-icon">NGA</div><h1 id="loginGateTitle">正在启动应用</h1><p id="loginGateMessage">正在检查 NGA 登录状态并初始化编辑器…</p><button id="loginGateButton" type="button" hidden>登录 NGA</button></div></section>
+  <section id="postSetupGate" class="login-gate post-setup-gate" role="dialog" aria-modal="true" aria-labelledby="postSetupTitle" hidden>
+    <form id="postSetupForm" class="login-gate-card post-setup-card" novalidate>
+      <h1 id="postSetupTitle">打开帖子</h1>
+      <label class="post-setup-field">
+        <span class="post-setup-label">版头帖地址 <em>必填</em></span>
+        <input id="postSetupBannerUrl" type="text" required placeholder="主题帖：read.php?tid=...；回复帖：read.php?tid=...&amp;pid=..." autocomplete="off">
+        <span class="post-setup-hint">这是要编辑和发布的版头所在帖子，可以填写主题帖或回复帖地址。</span>
+        <span id="postSetupBannerStatus" class="post-setup-status" aria-live="polite" hidden></span>
+      </label>
+      <label class="post-setup-field">
+        <span class="post-setup-label">图片资源帖地址 <em>选填</em></span>
+        <input id="postSetupImageUrl" type="text" placeholder="主题帖：read.php?tid=...；回复帖：read.php?tid=...&amp;pid=..." autocomplete="off">
+        <span class="post-setup-hint">上传的图片将保存到这个帖子。不设置图片资源帖时，图片会作为版头帖附件上传。</span>
+        <span id="postSetupImageStatus" class="post-setup-status" aria-live="polite" hidden></span>
+      </label>
+      <div class="post-setup-actions">
+        <button id="postSetupSubmit" class="dialog-primary" type="submit">打开帖子</button>
+        <button id="postSetupCancel" class="dialog-secondary" type="button" hidden>取消</button>
+      </div>
+    </form>
+  </section>
+  <section id="topicPinDialog" class="login-gate topic-pin-dialog" role="dialog" aria-modal="true" aria-labelledby="topicPinTitle" hidden>
+    <form id="topicPinForm" class="login-gate-card topic-pin-card">
+      <h1 id="topicPinTitle">设置置顶</h1>
+      <fieldset>
+        <legend>置顶方式</legend>
+        <label><input type="radio" name="level" value="direct" checked>版面内直接显示</label>
+        <label><input type="radio" name="level" value="first">固定首位</label>
+        <label><input type="radio" name="level" value="app">APP 专用</label>
+        <label><input type="radio" name="level" value="normal">普通置顶</label>
+        <label><input type="radio" name="level" value="remove">解除置顶</label>
+      </fieldset>
+      <div class="topic-pin-options">
+        <fieldset>
+          <legend>精华设置</legend>
+          <label><input type="radio" name="featured" value="keep" checked>不改变</label>
+          <label><input type="radio" name="featured" value="add">加入精华区</label>
+          <label><input type="radio" name="featured" value="remove">移出精华区</label>
+        </fieldset>
+        <fieldset>
+          <legend>推荐值</legend>
+          <label><input type="radio" name="recommended" value="keep" checked>不改变</label>
+          <label><input type="radio" name="recommended" value="add">增加推荐值</label>
+          <label><input type="radio" name="recommended" value="remove">移除推荐值</label>
+        </fieldset>
+      </div>
+      <div class="post-setup-actions">
+        <button id="topicPinSubmit" class="dialog-primary" type="submit">确定</button>
+        <button id="topicPinCancel" class="dialog-secondary" type="button">取消</button>
+      </div>
+    </form>
+  </section>
   <div id="resourceHoverPreview" class="resource-hover-preview" aria-hidden="true"><img alt=""></div>
+  <div id="imageManagerHoverPreview" class="image-manager-hover-preview" aria-hidden="true"><img alt=""></div>
   <div id="resourceTooltip" class="resource-tooltip" role="tooltip" aria-hidden="true"></div>
   <div id="resourceContextMenu" class="resource-context-menu" role="menu" hidden><button type="button" role="menuitem" data-tree-action="rename">&#37325;&#21629;&#21517;</button><button type="button" role="menuitem" data-tree-action="locate">&#23450;&#20301;&#21040;&#20195;&#30721;</button></div>
-  <script src="../img4.nga.178.com/common_res/js_commonLib.js"></script>
-  <script src="../img4.nga.178.com/ngabbs/nga_classic/js_color.js"></script>
-  <script src="./nga-shim.js"></script>
-  <script src="../img4.nga.178.com/common_res/js_commonui.js"></script>
-  <script src="../img4.nga.178.com/common_res/js_bbscode_core.js"></script>
-  <script src="../img4.nga.178.com/ngabbs/nga_classic/js_bbscode_smiles.js"></script>
-  <script src="../dist/renderer.js"></script>
-  <script src="./image-manager.js"></script>
+  <div id="imageContextMenu" class="resource-context-menu image-context-menu" role="menu" hidden></div>
+  <script src="./startup-gate.js"></script>
 </body>
 </html>
