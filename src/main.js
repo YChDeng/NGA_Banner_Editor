@@ -11,6 +11,7 @@ const { createNgaClient, decodeNgaEditText, formatNgaValue, isAuthenticationReje
 const { createSaveCoordinator, retryDelay } = require('./save-coordinator');
 const { createDesktopMenu } = require('./desktop-menu');
 const { createMainApplicationWindow } = require('./main-window');
+const { resolveEditablePostTarget: resolvePostTarget } = require('./post-target');
 
 const rootDir = path.resolve(__dirname, '..');
 const APP_NAME = 'NGA Banner Editor';
@@ -428,6 +429,15 @@ function responseError(response) {
   if (response && response.error) return formatNgaValue(response.error);
   if (message && message[0]) return String(message[0]) + ':' + String(message[1] || '\u4fdd\u5b58\u6210\u529f');
   return '';
+}
+
+async function resolveEditablePostTarget(parsed) {
+  return resolvePostTarget(parsed, {
+    origin: BBS_ORIGIN,
+    readBoard: (url) => requestText(getNgaSession(), url),
+    parsePostUrl,
+    extractBoardBannerHref
+  });
 }
 
 function saveLog(trace, event, details = {}) {
