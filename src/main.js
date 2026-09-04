@@ -148,10 +148,6 @@ async function openExternalUrl(input) {
   return { opened: true };
 }
 
-function sendMenuAction(action) {
-  desktopMenu.sendAction(action);
-}
-
 function installApplicationMenu() {
   desktopMenu.install();
 }
