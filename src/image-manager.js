@@ -1,4 +1,6 @@
-﻿(() => {
+﻿import {appEvents} from './app-events.js';
+
+export function initializeImageManager() {
   const api = window.bbcodePreview;
   const root = document.getElementById('embeddedImageManager');
   if (!root) return;
@@ -40,8 +42,8 @@
 
   // This panel no longer prints its own status line; everything it has to say goes to the shared
   // status bar so the user only has one place to watch.
-  function setStatus(text, error) { window.dispatchEvent(new CustomEvent('nga:status', { detail: { message: text, error: Boolean(error) } })); }
-  function announceOperation(detail) { window.dispatchEvent(new CustomEvent('nga:operation-notice', { detail })); }
+  function setStatus(text, error) { appEvents.emit('status', { message: text, error: Boolean(error) }); }
+  function announceOperation(detail) { appEvents.emit('operation-notice', detail); }
   function samePostIdentity(left, right) { return Boolean(left && right && Number(left.tid) === Number(right.tid) && Number(left.pid || 0) === Number(right.pid || 0)); }
   function isTopicContext(context) { return Boolean(context && Number(context.pid || 0) === 0); }
   function effectiveSubject() {
@@ -185,7 +187,7 @@
         if (samePostIdentity(bannerSubjectDraft, result && result.state && result.state.context)) bannerSubjectDraft = null;
         if (result && result.state) applyMediaState(result.state);
         const context = result && result.state && result.state.context;
-        window.dispatchEvent(new CustomEvent('nga:media-subject-saved', { detail: { context } }));
+        appEvents.emit('media-subject-saved', { context });
         setStatus(result && result.message || '图片帖标题已保存');
         return true;
       } catch (error) {
@@ -379,7 +381,7 @@
     if (Array.isArray(next.floors) && next.floors.length) applyFloorState({ ...floorState, floors: next.floors, currentPid: next.context && next.context.pid });
     render();
     renderSubjectEditor();
-    window.dispatchEvent(new CustomEvent('nga:media-post-state', { detail: { context: state.context || null } }));
+    appEvents.emit('media-post-state', { context: state.context || null });
   }
   function currentFloorLabel() {
     const current = floorState.floors.find((floor) => floor.current || Number(floor.pid) === Number(state.context && state.context.pid));
@@ -497,7 +499,7 @@
   ['dragleave','drop'].forEach((type) => dropzone.addEventListener(type, (event) => { event.preventDefault(); dropzone.classList.remove('dragover'); }));
   dropzone.addEventListener('drop', (event) => uploadFiles([...event.dataTransfer.files].filter((file) => file.type.startsWith('image/'))));
   // Bumping the version drops any in-flight load so it cannot repopulate the cleared gallery.
-  window.addEventListener('nga:media-reset', () => {
+  appEvents.on('media-reset', () => {
     loadRequestVersion += 1;
     state = { images: [], attachments: [] };
     floorState = { floors: [], loading: false, complete: true, failedPages: [] };
@@ -510,25 +512,25 @@
     renderSubjectEditor();
     renderFloorList();
     // Whoever triggered the reset, the status bar has to stop naming the post that just went away.
-    window.dispatchEvent(new CustomEvent('nga:media-post-state', { detail: { context: null } }));
+    appEvents.emit('media-post-state', { context: null });
     setStatus('尚未打开图片资源帖');
   });
   loadButton?.addEventListener('click', () => loadPost());
-  changeButton?.addEventListener('click', async () => { if (await ensureSubjectSaved()) window.dispatchEvent(new CustomEvent('nga:open-post-setup')); });
+  changeButton?.addEventListener('click', async () => { if (await ensureSubjectSaved()) appEvents.emit('open-post-setup'); });
   openExternalButton?.addEventListener('click', () => { if (state.context?.originalUrl) void api.openExternal(state.context.originalUrl); });
   refreshButton?.addEventListener('click', () => {
     if (!operationBusy && Date.now() >= cooldownUntil && hasImagePost()) void loadPost(postUrl.value.trim());
   });
-  window.addEventListener('nga:refresh-media-post', () => {
+  appEvents.on('refresh-media-post', () => {
     if (!operationBusy && Date.now() >= cooldownUntil && hasImagePost()) void loadPost(postUrl.value.trim());
   });
   emptySetupButton?.addEventListener('click', () => {
-    window.dispatchEvent(new CustomEvent('nga:open-post-setup'));
+    appEvents.emit('open-post-setup');
   });
-  window.addEventListener('nga:default-media-post', async (event) => {
-    const url = String(event.detail?.postUrl || '').trim();
+  appEvents.on('default-media-post', async (detail) => {
+    const url = String(detail?.postUrl || '').trim();
     const result = url ? await loadPost(url) : { ok: false, error: '图片资源帖地址为空' };
-    if (typeof event.detail?.resolve === 'function') event.detail.resolve(result);
+    if (typeof detail?.resolve === 'function') detail.resolve(result);
   });
   api.onMediaFloors(applyFloorState);
   function closeFloorPopup() { if (!floorPopup || floorPopup.hidden) return; floorPopup.hidden = true; floorTrigger.setAttribute('aria-expanded', 'false'); }
@@ -574,7 +576,7 @@
     } catch (error) { setStatus('新增楼层失败：' + error.message, true); }
   }
   floorAdd?.addEventListener('click', createFloor);
-  window.addEventListener('nga:create-media-floor', createFloor);
+  appEvents.on('create-media-floor', createFloor);
   document.addEventListener('pointerdown', (event) => { if (floorPicker && !floorPicker.contains(event.target)) closeFloorPopup(); });
   gallery.addEventListener('dragstart', (event) => {
     const card=event.target.closest('.card');
@@ -643,14 +645,14 @@
     const item = imageItems()[Number(card.dataset.index)];
     if (item) deleteImage(item);
   });
-  window.addEventListener('nga:banner-subject-draft', (event) => {
-    const context = event.detail && event.detail.context;
+  appEvents.on('banner-subject-draft', (detail) => {
+    const context = detail && detail.context;
     bannerSubjectDraft = context && state.context && Number(context.tid) === Number(state.context.tid) ? context : null;
     renderSubjectEditor();
     renderFloorList();
   });
-  window.addEventListener('nga:banner-subject-saved', (event) => {
-    const context = event.detail && event.detail.context;
+  appEvents.on('banner-subject-saved', (detail) => {
+    const context = detail && detail.context;
     if (!context || !state.context || Number(context.tid) !== Number(state.context.tid)) return;
     if (Number(context.pid || 0) === 0) {
       state = { ...state, context: { ...state.context, threadSubject: context.subject, ...(isTopicContext(state.context) ? { subject: context.subject } : {}) } };
@@ -661,7 +663,7 @@
     if (samePostIdentity(bannerSubjectDraft, context)) bannerSubjectDraft = null;
     renderSubjectEditor();
     renderFloorList();
-    window.dispatchEvent(new CustomEvent('nga:media-post-state', { detail: { context: state.context } }));
+    appEvents.emit('media-post-state', { context: state.context });
   });
   initHoverPreview();
   render();
@@ -670,4 +672,4 @@
   api.onSaveCooldown(applyCooldown);
   api.onMediaOperationState(applyOperationState);
   api.saveCooldownState().then(applyCooldown).catch(() => {});
-})();
+}

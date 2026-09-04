@@ -11,8 +11,7 @@
     '../img4.nga.178.com/common_res/js_commonui.js',
     '../img4.nga.178.com/common_res/js_bbscode_core.js',
     '../img4.nga.178.com/ngabbs/nga_classic/js_bbscode_smiles.js',
-    '../dist/renderer.js',
-    './image-manager.js'
+    '../dist/renderer.js'
   ];
 
   const startedAt = performance.now();

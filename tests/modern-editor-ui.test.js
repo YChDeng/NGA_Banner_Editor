@@ -16,7 +16,7 @@ const adapter4=fs.readFileSync('src/editor-adapter.js','utf8');assert.match(adap
 
 const imageManager=fs.readFileSync('src/image-manager.js','utf8'),appCss=readStyles();assert.ok(imageManager.includes('draggable="true"'));assert.ok(imageManager.includes('application/x-nga-image'));assert.ok(renderer3.includes('data-drop-target="image-slot"'));assert.ok(renderer3.includes('applyReplacements([{start:item.urlRange.start'));assert.ok(appCss.includes('resource-row[data-drop-target="image-slot"]'));
 
-const mediaRenderer=fs.readFileSync('src/renderer.js','utf8'),mediaManager=fs.readFileSync('src/image-manager.js','utf8');assert.doesNotMatch(mediaRenderer,/function syncDefaultMediaPost/);assert.match(mediaRenderer,/nga:default-media-post/);assert.match(mediaManager,/nga:default-media-post/);assert.match(mediaManager,/loadRequestVersion/);assert.match(mediaManager,/loadPost\(url\)/);
+const mediaRenderer=fs.readFileSync('src/renderer.js','utf8'),mediaManager=fs.readFileSync('src/image-manager.js','utf8');assert.doesNotMatch(mediaRenderer,/function syncDefaultMediaPost/);assert.match(mediaRenderer,/appEvents\.emit\('default-media-post'/);assert.match(mediaManager,/appEvents\.on\('default-media-post'/);assert.match(mediaManager,/loadRequestVersion/);assert.match(mediaManager,/loadPost\(url\)/);
 
 const compactHtml=fs.readFileSync('src/index.html','utf8'),compactCss=readStyles(),compactRenderer=fs.readFileSync('src/renderer.js','utf8'),compactManager=fs.readFileSync('src/image-manager.js','utf8');assert.match(compactHtml,/class="toolbar main-toolbar"/);assert.match(compactHtml,/class="resource-tools" id="resourceTools" hidden/);assert.doesNotMatch(compactHtml,/class="resource-panel-title"/);assert.doesNotMatch(compactRenderer,/共 ' \+ resources\.length/);assert.match(compactRenderer,/resourceTools\.hidden = codeActive/);assert.match(compactRenderer,/const openedMessage = '已打开版头帖：'/);assert.match(compactCss,/\.post-status \{ display:none; \}/);assert.match(compactHtml,/id="imageManagerHoverPreview"/);assert.match(compactManager,/function initHoverPreview/);assert.match(compactManager,/data-preview-url/);assert.match(compactCss,/--checkerboard:/);assert.match(compactCss,/resource-tooltip img[^}]*background:var\(--checkerboard\)/);assert.match(compactCss,/resource-hover-preview[^}]*background:\s*var\(--checkerboard\)/);
 
@@ -231,8 +231,8 @@ test('all transient feedback surfaces in the one status bar', () => {
   // The image panel's own status line is gone; it reports through the shared bar instead.
   assert.ok(!/imageStatus/.test(html+manager+css),'the panel status line must be fully removed');
   assert.ok(!/image-post-loader/.test(html+css),'its container must be removed too');
-  assert.match(manager,/function setStatus\(text, error\) \{ window\.dispatchEvent\(new CustomEvent\('nga:status'/);
-  assert.match(renderer,/addEventListener\('nga:status',\s*\(event\) => setStatus\(/);
+  assert.match(manager,/function setStatus\(text, error\) \{ appEvents\.emit\('status'/);
+  assert.match(renderer,/appEvents\.on\('status',\s*\(detail\) => setStatus\(/);
   assert.match(html,/<output id="statusMessage" class="statusbar-message"/);
   assert.match(html,/aria-live="polite"/,'the live region must be announced');
   // Non-error notes clear themselves; failures stay until replaced.
@@ -247,11 +247,10 @@ test('all transient feedback surfaces in the one status bar', () => {
   assert.equal((html.match(/<section[^>]*class="[^"]*image-(dropzone|gallery)/g)||[]).length+1,3);
 });
 
-test('a post without an id reads as not imported, and not having one is not an error', () => {
+test('a post without an id reads as not imported, and not having one is not an error', async () => {
   const renderer=fs.readFileSync('src/renderer.js','utf8');
   const manager=fs.readFileSync('src/image-manager.js','utf8');
-  const loaded=renderer.match(/function loadedPost\(context\) \{[\s\S]*?\n  \}/)[0];
-  const isLoaded=new Function('return '+loaded.replace('function loadedPost','function'))();
+  const {loadedPost:isLoaded}=await import('../src/post-presentation.js');
   assert.equal(isLoaded(null),null);
   assert.equal(isLoaded({ originalUrl:'', subject:'' }),null,'a half-built context is not a post');
   assert.equal(isLoaded({ tid:1 })?.tid,1);
@@ -278,10 +277,8 @@ test('refreshing a post context keeps the address it was imported from', () => {
   for (const args of synthesised) assert.match(args,/originalUrl:/,`descriptor drops originalUrl: ${args.trim()}`);
 });
 
-test('the post label and its tooltip never disagree about being imported', () => {
-  const renderer=fs.readFileSync('src/renderer.js','utf8');
-  const fn=renderer.match(/function postStatusText\(context, label, hint\) \{[\s\S]*?\n  \}/)[0];
-  const postStatusText=new Function('return '+fn.replace('function postStatusText','function'))();
+test('the post label and its tooltip never disagree about being imported', async () => {
+  const {postStatusText}=await import('../src/post-presentation.js');
   const missing=postStatusText({ tid:47128398, subject:'WW_3.5_GALLERY' },'图片','图片资源帖');
   assert.match(missing.text,/WW_3\.5_GALLERY/);
   assert.ok(!/未导入/.test(missing.tooltip),'a named post must not be described as not imported');
@@ -296,8 +293,8 @@ test('the post label and its tooltip never disagree about being imported', () =>
   assert.match(none.tooltip,/尚未打开图片资源帖/);
   // Clearing the panel must also clear the bar, whoever triggered it.
   const manager=fs.readFileSync('src/image-manager.js','utf8');
-  const reset=manager.match(/addEventListener\('nga:media-reset'[\s\S]*?\n  \}\);/)[0];
-  assert.match(reset,/nga:media-post-state[\s\S]*?context: null/);
+  const reset=manager.match(/appEvents\.on\('media-reset'[\s\S]*?\n  \}\);/)[0];
+  assert.match(reset,/appEvents\.emit\('media-post-state'[\s\S]*?context: null/);
 });
 
 test('a guest visit to NGA does not count as being signed in', async () => {
@@ -536,7 +533,7 @@ test('the login page offers a way back out of the account', () => {
   // The renderer must drop posts it can no longer reach so the bar stops naming them.
   const auth=renderer.match(/function setAuthenticated\(next, reason = ''\) \{[\s\S]*?\n  \}/)[0];
   assert.match(auth,/const signedOut = authenticated && !next/);
-  assert.match(auth,/nga:media-reset/);
+  assert.match(auth,/appEvents\.emit\('media-reset'/);
 });
 
 test('user-facing text avoids developer jargon', () => {
@@ -673,20 +670,15 @@ test('image resource empty state shows at startup and opens the setup dialog', (
   assert.match(manager,/function updateEmptyOverlay/);
   assert.match(manager,/emptyOverlay\.hidden = hasImagePost\(\)/);
   assert.match(manager,/emptySetupButton\?\.addEventListener\('click'/);
-  assert.match(manager,/nga:open-post-setup/);
-  assert.match(renderer,/nga:open-post-setup',\s*openPostSetup/);
+  assert.match(manager,/appEvents\.emit\('open-post-setup'/);
+  assert.match(renderer,/appEvents\.on\('open-post-setup',\s*openPostSetup/);
   // A startup render is required so the empty overlay is actually unhidden when no post is set.
   const tail=manager.slice(manager.indexOf('initHoverPreview();'));
   assert.match(tail,/initHoverPreview\(\);\s*\n\s*render\(\);/);
 });
 
-test('post display names use each reply subject and mark empty replies', () => {
-  const renderer=fs.readFileSync('src/renderer.js','utf8');
-  const loaded=renderer.match(/function loadedPost\(context\) \{[\s\S]*?\n  \}/)[0];
-  const display=renderer.match(/function postDisplayName\(context\) \{[\s\S]*?\n  \}/)[0];
-  const postDisplayName=new Function('loadedPost','return '+display.replace('function postDisplayName','function'))(
-    new Function('return '+loaded.replace('function loadedPost','function'))()
-  );
+test('post display names use each reply subject and mark empty replies', async () => {
+  const {postDisplayName}=await import('../src/post-presentation.js');
   assert.equal(postDisplayName({tid:47128398,pid:0,subject:'素材库',threadSubject:'素材库'}),'素材库');
   assert.equal(postDisplayName({tid:47128398,pid:123456,subject:'第三层素材',threadSubject:'素材库',lou:3}),'第三层素材');
   assert.equal(postDisplayName({tid:47128398,pid:123456,subject:'',threadSubject:'素材库',lou:3}),'无标题');
@@ -703,7 +695,7 @@ test('clearing the image-post address unloads the current image post', () => {
   const submit=renderer.match(/async function submitPostSetup\([\s\S]*?\n  \}/)[0];
   assert.match(submit,/loadedPost\(currentMediaContext\)/);
   assert.match(submit,/unloadMediaPost\(\)/);
-  assert.match(submit,/nga:media-reset/);
+  assert.match(submit,/appEvents\.emit\('media-reset'/);
 });
 
 test('quick and advanced feature bars share a one-row search, type and sort layout', () => {
@@ -937,9 +929,9 @@ test('file menu groups banner and image post actions by context', () => {
   const manager=fs.readFileSync('src/image-manager.js','utf8');
   assert.match(main,/label: '版头帖', submenu: \[[\s\S]*?sendMenuAction\('reimport'\)[\s\S]*?sendMenuAction\('publish'\)[\s\S]*?sendMenuAction\('set-topic-pin'\)/);
   assert.match(main,/label: '图片资源帖', submenu: \[[\s\S]*?sendMenuAction\('reload-media'\)[\s\S]*?sendMenuAction\('create-media-floor'\)/);
-  assert.match(renderer,/action === 'reload-media'[\s\S]*?nga:refresh-media-post/);
+  assert.match(renderer,/action === 'reload-media'[\s\S]*?appEvents\.emit\('refresh-media-post'/);
   assert.match(renderer,/action === 'set-topic-pin'[\s\S]*?setTopicPinButton\.click\(\)/);
-  assert.match(manager,/window\.addEventListener\('nga:refresh-media-post'[\s\S]*?loadPost\(postUrl\.value\.trim\(\)\)/);
+  assert.match(manager,/appEvents\.on\('refresh-media-post'[\s\S]*?loadPost\(postUrl\.value\.trim\(\)\)/);
 });
 
 test('local image files dropped on a slot upload to the image post', () => {
@@ -1152,9 +1144,9 @@ test('importing an empty address unloads the workspace instead of only warning',
   // renderImmediately rebuilds the catalog from the now-empty editor text, clearing both trees.
   for (const reset of ['currentPostContext = null', 'currentMediaContext = null', "appliedDefaultMediaPostUrl = ''", "setSourceValue('')", 'renderImmediately()']) assert.ok(unload.includes(reset), `unload must reset ${reset}`);
   assert.ok(unload.indexOf("setSourceValue('')") < unload.indexOf('renderImmediately()'));
-  assert.match(unload,/new CustomEvent\('nga:media-reset'\)/);
+  assert.match(unload,/appEvents\.emit\('media-reset'\)/);
   assert.match(renderer,/if \(!currentPostContext && !currentMediaContext\) \{[\s\S]*?\}\s*await unloadWorkspace\(\)/);
-  const reset=manager.slice(manager.indexOf("window.addEventListener('nga:media-reset'"), manager.indexOf('loadButton.addEventListener'));
+  const reset=manager.slice(manager.indexOf("appEvents.on('media-reset'"), manager.indexOf('loadButton.addEventListener'));
   assert.match(reset,/loadRequestVersion \+= 1/);
   assert.match(reset,/state = \{ images: \[\], attachments: \[\] \}/);
 });
@@ -1422,7 +1414,7 @@ test('current toolbar, reply titles, and image header use the new explicit layou
   assert.match(chrome,/grid-template-columns:minmax\(0,1fr\) auto minmax\(0,1fr\)/);
   assert.match(chrome,/--subject-width:150px/);
   assert.match(chrome,/\.banner-subject-display[^}]*text-align:center/);
-  assert.match(renderer,/if \(Number\(post\.pid\) > 0\) return subject \|\| '无标题'/);
+  assert.match(fs.readFileSync('src/post-presentation.js','utf8'),/if \(Number\(post\.pid\) > 0\) return subject \|\| '无标题'/);
   assert.doesNotMatch(renderer,/回复帖不能修改主题标题/);
   for(const id of ['imageSubjectControl','imageManagerTitle','imageSubjectText','imageSubjectInput']) assert.match(html,new RegExp('id="'+id+'"'));
   assert.match(manager,/function commitSubjectEdit/);
@@ -1523,9 +1515,9 @@ test('image subjects save immediately and synchronize with banner subject drafts
   assert.match(manager,/event\.key === 'Escape'[\s\S]*cancelSubjectEdit/);
   assert.match(manager,/subjectInput\.value = nextSubject[\s\S]*标题保存失败/,'failed input remains available for retry');
   assert.match(manager,/ensureSubjectSaved\(\{ waitForCooldown: true \}\)/);
-  assert.match(renderer,/nga:banner-subject-draft/);
-  assert.match(renderer,/nga:media-subject-saved/);
-  assert.match(manager,/nga:banner-subject-saved/);
+  assert.match(renderer,/appEvents\.emit\('banner-subject-draft'/);
+  assert.match(renderer,/appEvents\.on\('media-subject-saved'/);
+  assert.match(manager,/appEvents\.on\('banner-subject-saved'/);
   assert.match(chrome,/\.banner-subject-display\.is-untitled-reply,\.image-subject-display\.is-untitled-reply[\s\S]*font-weight:400/);
   assert.match(chrome,/\.banner-subject-display\.is-untitled-reply,\.image-subject-display\.is-untitled-reply[\s\S]*color:color-mix\(in srgb,var\(--text-secondary\) 68%,var\(--surface-main\)\)/);
   assert.doesNotMatch(chrome,/is-untitled-reply[\s\S]{0,160}color-badge-text-resource/);

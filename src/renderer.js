@@ -1,4 +1,6 @@
 import {createEditorAdapter} from './editor-adapter.js';
+import {appEvents} from './app-events.js';
+import {isTopicPost, loadedPost, postDisplayName, postStatusText} from './post-presentation.js';
 import {hashText, validateReplacements, catalogDiagnosticRanges, resourceAnchorKey} from './catalog-guards.js';
 import {catalogFingerprints,cacheResourceCounts} from './catalog-helpers.js';
 import {measurePerf} from './performance.js';
@@ -322,35 +324,6 @@ import {
     if (item.dataset.tooltipPath !== tooltip) item.dataset.tooltipPath = tooltip;
   }
 
-  // A context with no post id is not a loaded post; without this the bar happily announces
-  // "tid=undefined" whenever a half-built context arrives.
-  function loadedPost(context) {
-    return context && (context.tid != null || context.pid != null) ? context : null;
-  }
-
-  // Label and tooltip must always agree about whether a post is loaded. Deriving both here stops
-  // the bar claiming a post by name while its tooltip says nothing is imported.
-  function postStatusText(context, label, hint) {
-    if (!context) return { text: label + '：未设置', tooltip: '尚未打开' + hint + '，单击可打开帖子' };
-    const subject = String(context.subject || '').trim();
-    const name = Number(context.pid) > 0
-      ? subject || 'tid=' + Number(context.tid || 0)
-      : subject || context.threadSubject || '未命名主题';
-    return { text: label + '：' + name, tooltip: context.originalUrl || name };
-  }
-
-  function postDisplayName(context) {
-    const post = loadedPost(context);
-    if (!post) return '';
-    const subject = String(post.subject || '').trim();
-    if (Number(post.pid) > 0) return subject || '无标题';
-    return subject || post.threadSubject || '未命名主题';
-  }
-
-  function isTopicPost(context) {
-    return Boolean(loadedPost(context) && context.pid != null && Number(context.pid) === 0);
-  }
-
   function editableBannerPost(context = currentPostContext) {
     return Boolean(loadedPost(context) && context.pid != null);
   }
@@ -370,7 +343,7 @@ import {
     const value = String(subject == null ? '' : subject);
     currentPostContext = { ...currentPostContext, subject: value, ...(isTopicPost(currentPostContext) ? { threadSubject: value } : {}) };
     currentMediaContext = mediaContextWithBannerSubject(currentMediaContext);
-    window.dispatchEvent(new CustomEvent('nga:banner-subject-draft', { detail: { context: { tid: currentPostContext.tid, pid: currentPostContext.pid, subject: value, threadSubject: currentPostContext.threadSubject } } }));
+    appEvents.emit('banner-subject-draft', { context: { tid: currentPostContext.tid, pid: currentPostContext.pid, subject: value, threadSubject: currentPostContext.threadSubject } });
     updateStatusbar();
   }
 
@@ -901,7 +874,7 @@ import {
 
   function requestMediaPostLoad(postUrl) {
     return new Promise((resolve) => {
-      window.dispatchEvent(new CustomEvent('nga:default-media-post', { detail: { postUrl, resolve } }));
+      appEvents.emit('default-media-post', { postUrl, resolve });
     });
   }
 
@@ -957,7 +930,7 @@ import {
       publishedSubject = '';
       currentMediaContext = null;
       resetWorkspaceHistory();
-      window.dispatchEvent(new CustomEvent('nga:media-reset'));
+      appEvents.emit('media-reset');
     }
     if (authenticated && becameAuthenticated) void restoreLastWorkspace();
     else if (authenticated && !authRestoreInProgress) showPostSetupIfNeeded();
@@ -1034,13 +1007,13 @@ import {
     updateResourceList('');
     window.bbcodePreview.onAuthState((state) => setAuthenticated(state?.loggedIn, state?.loggedIn ? '登录成功，可以开始编辑' : '请先登录 NGA'));
     window.bbcodePreview.onLoginSuccess(() => setAuthenticated(true, '登录成功，可以关闭登录窗口'));
-    window.addEventListener('nga:media-post-state', (event) => {
-      currentMediaContext = mediaContextWithBannerSubject(event.detail?.context || null);
+    appEvents.on('media-post-state', (detail) => {
+      currentMediaContext = mediaContextWithBannerSubject(detail?.context || null);
       if (currentMediaContext) updateLastWorkspace({ imageUrl: currentMediaContext.requestedUrl || currentMediaContext.originalUrl || '' });
       updateStatusbar();
     });
-    window.addEventListener('nga:media-subject-saved', (event) => {
-      const context = loadedPost(event.detail?.context);
+    appEvents.on('media-subject-saved', (detail) => {
+      const context = loadedPost(detail?.context);
       if (!context || !currentPostContext || Number(context.tid) !== Number(currentPostContext.tid)) return;
       let subjectWasSaved = false;
       if (Number(context.pid || 0) === 0) {
@@ -1060,9 +1033,9 @@ import {
     });
     // The image panel and any other component report through here rather than printing their own
     // status line, so all feedback shows up in one place.
-    window.addEventListener('nga:status', (event) => setStatus(event.detail?.message, event.detail?.error));
-    window.addEventListener('nga:operation-notice', (event) => showOperationNotice(event.detail || {}));
-    window.addEventListener('nga:open-post-setup', openPostSetup);
+    appEvents.on('status', (detail) => setStatus(detail?.message, detail?.error));
+    appEvents.on('operation-notice', (detail) => showOperationNotice(detail || {}));
+    appEvents.on('open-post-setup', openPostSetup);
     mainPostStatus.addEventListener('click', openPostSetup);
     mediaPostStatus.addEventListener('click', openPostSetup);
     changePostButton.addEventListener('click', openPostSetup);
@@ -1151,7 +1124,7 @@ import {
       else if (action === 'publish') savePostButton.click();
       else if (action === 'export-post') exportPostButton.click();
       else if (action === 'reimport') reimportPostButton.click();
-      else if (action === 'reload-media') window.dispatchEvent(new CustomEvent('nga:refresh-media-post'));
+      else if (action === 'reload-media') appEvents.emit('refresh-media-post');
       else if (action === 'set-topic-pin') setTopicPinButton.click();
       else if (action === 'mode-simple') simpleModeTab.click();
       else if (action === 'mode-advanced') advancedModeTab.click();
@@ -1159,7 +1132,7 @@ import {
       else if (action === 'editor-undo') void restoreWorkspaceHistory('undo');
       else if (action === 'editor-redo') void restoreWorkspaceHistory('redo');
       else if (action === 'editor-cut' || action === 'editor-copy' || action === 'editor-paste' || action === 'editor-select-all') runEditorContextAction(action);
-      else if (action === 'create-media-floor') window.dispatchEvent(new CustomEvent('nga:create-media-floor'));
+      else if (action === 'create-media-floor') appEvents.emit('create-media-floor');
     });
     // startup-gate loads image-manager.js after this bundle. Keep the one bootstrap overlay in
     // place until that script is installed too, then reveal a fully interactive destination.
@@ -1261,7 +1234,7 @@ import {
     setSourceValue('');
     resetWorkspaceHistory();
     renderImmediately();
-    window.dispatchEvent(new CustomEvent('nga:media-reset'));
+    appEvents.emit('media-reset');
     updateLastWorkspace({ bannerUrl: '', imageUrl: '' });
     setStatus('已关闭帖子');
   }
@@ -1273,7 +1246,7 @@ import {
     updateLastWorkspace({ bannerUrl: String(postUrl || currentPostContext.requestedUrl || currentPostContext.originalUrl || '') });
     publishedContent = currentPostContext.content || '';
     publishedSubject = String(currentPostContext.subject || '');
-    window.dispatchEvent(new CustomEvent('nga:banner-subject-saved', { detail: { context: { tid: currentPostContext.tid, pid: currentPostContext.pid, subject: currentPostContext.subject, threadSubject: currentPostContext.threadSubject } } }));
+    appEvents.emit('banner-subject-saved', { context: { tid: currentPostContext.tid, pid: currentPostContext.pid, subject: currentPostContext.subject, threadSubject: currentPostContext.threadSubject } });
     updateStatusbar();
     setSourceValue(currentPostContext.content || '');
     resetWorkspaceHistory();
@@ -1355,7 +1328,7 @@ import {
         await window.bbcodePreview.unloadMediaPost();
         currentMediaContext = null;
         updateLastWorkspace({ imageUrl: '' });
-        window.dispatchEvent(new CustomEvent('nga:media-reset'));
+        appEvents.emit('media-reset');
         setStatus('已关闭图片资源帖');
       } catch (error) {
         setStatus('关闭图片资源帖失败：' + (error.message || '请重试'), true);
@@ -1392,7 +1365,7 @@ import {
         };
         currentMediaContext = mediaContextWithBannerSubject(currentMediaContext);
       }
-      window.dispatchEvent(new CustomEvent('nga:banner-subject-saved', { detail: { context: currentPostContext ? { tid: currentPostContext.tid, pid: currentPostContext.pid, subject: savedSubject, threadSubject: currentPostContext.threadSubject } : null } }));
+      appEvents.emit('banner-subject-saved', { context: currentPostContext ? { tid: currentPostContext.tid, pid: currentPostContext.pid, subject: savedSubject, threadSubject: currentPostContext.threadSubject } : null });
       savePostLabel.textContent = '已发布';
       setStatus(result.message || '发布成功');
       showOperationNotice({ outcome: 'success', phase: 'publish', message: result.message || '修改已发布' });
