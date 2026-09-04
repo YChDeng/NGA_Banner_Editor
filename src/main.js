@@ -36,6 +36,9 @@ const IMAGE_OPERATION_TIMEOUT_MS = 60000;
 const IMAGE_UPLOAD_TIMEOUT_PER_FILE_MS = 30000;
 
 app.setName(APP_NAME);
+if (!app.isPackaged && process.env.NGA_E2E === '1' && process.env.NGA_E2E_USER_DATA) {
+  app.setPath('userData', process.env.NGA_E2E_USER_DATA);
+}
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
 
 // Chromium's TLS stack cannot complete a handshake with NGA's image CDN — the server closes
@@ -90,6 +93,9 @@ function installAttachmentProtocol() {
 }
 
 function createWindow() {
+  const preloadPath = !app.isPackaged && process.env.NGA_E2E === '1'
+    ? path.join(rootDir, 'tests', 'e2e', 'fixture-preload.js')
+    : path.join(__dirname, 'preload.js');
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
@@ -97,7 +103,7 @@ function createWindow() {
     minHeight: 640,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#17191c' : '#f5e8cb',
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: preloadPath,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
@@ -117,6 +123,7 @@ function createWindow() {
 
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
   mainWindow.on('close', (event) => {
+    if (!app.isPackaged && process.env.NGA_E2E === '1') return;
     if (allowMainWindowClose) return;
     event.preventDefault();
     closeMainWindowSafely().catch((error) => { console.error('[nga-main-close]', error); allowMainWindowClose = true; if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close(); });
