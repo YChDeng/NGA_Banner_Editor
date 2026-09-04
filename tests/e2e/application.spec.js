@@ -68,3 +68,17 @@ test('canceling the image file chooser leaves the application responsive', async
   await expect(page.locator('#advancedModePanel')).toBeVisible();
   await expect(page.locator('#statusMessage')).not.toContainText('正在上传');
 });
+
+test('Monaco is loaded only when code mode is opened', async () => {
+  await openFixtureWorkspace();
+  await expect.poll(() => page.evaluate(() => Boolean(window.__NGA_EDITOR_ADAPTER__))).toBe(false);
+  await expect(page.locator('script[src$="editor-adapter.js"]')).toHaveCount(0);
+  await expect(page.locator('link[href$="editor-adapter.css"]')).toHaveCount(0);
+
+  await page.locator('#codeModeTab').click();
+  await expect(page.locator('#codeModePanel')).toBeVisible();
+  await expect(page.locator('#source .monaco-editor')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Boolean(window.__NGA_EDITOR_ADAPTER__))).toBe(true);
+  await expect(page.locator('script[src$="editor-adapter.js"]')).toHaveCount(1);
+  await expect(page.locator('link[href$="editor-adapter.css"]')).toHaveCount(1);
+});

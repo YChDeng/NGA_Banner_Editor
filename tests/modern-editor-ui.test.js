@@ -789,7 +789,7 @@ test('startup checks authentication and initializes concurrently behind one gate
   assert.match(init,/window\.__NGA_INITIAL_AUTH_PROMISE \|\| refreshAuthStatus\(\)/);
   assert.doesNotMatch(init,/createEditorAdapter/);
   assert.doesNotMatch(init,/getPaths\(\)/);
-  assert.match(renderer,/function ensureEditor\(\)/);
+  assert.match(renderer,/async function ensureEditor\(\)/);
   assert.match(renderer,/if \(codeActive\) \{[\s\S]*?ensureEditor\(\)/);
   assert.ok(startup.indexOf('const authPromise') < startup.indexOf('requestAnimationFrame'));
   assert.match(startup,/const pending = scripts\.map/);
@@ -1629,6 +1629,6 @@ test('code and native context menus use explicit editing command paths', () => {
   assert.match(renderer,/function runEditorContextAction/);
   assert.match(renderer,/function initEditContextMenus/);
   assert.match(renderer,/nativeInMonacoWidget/);
-  assert.match(renderer,/activeEditor\.replaceSelections\(window\.bbcodePreview\.readClipboardText\(\)\)/);
+  assert.match(renderer,/activeEditor\.replaceSelections\(await window\.bbcodePreview\.readClipboardText\(\)\)/);
   assert.match(renderer,/window\.bbcodePreview\.writeClipboardText\(selected\)/);
 });

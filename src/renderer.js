@@ -1,4 +1,4 @@
-import {createEditorAdapter} from './editor-adapter.js';
+import {loadEditorAdapter} from './editor-loader.js';
 import {appEvents} from './app-events.js';
 import {isTopicPost, loadedPost, postDisplayName, postStatusText} from './post-presentation.js';
 import {hashText, validateReplacements, catalogDiagnosticRanges, resourceAnchorKey} from './catalog-guards.js';
@@ -66,6 +66,8 @@ import {
 
   const sourceHost = document.getElementById('source');
   let editor;
+  let editorPromise;
+  let editorMutationQueue = Promise.resolve();
   let sourceText = '';
   const sourceEditor = document.querySelector('.source-editor');
   const editorPane = document.querySelector('.editor-pane');
@@ -259,14 +261,23 @@ import {
     return editor ? editor.getText() : sourceText;
   }
 
-  function ensureEditor() {
+  async function ensureEditor() {
     if (editor) return editor;
-    editor = createEditorAdapter(sourceHost, { onChange: scheduleLiveUpdates, onSelectionChange: syncResourceFromSelection, onModEnter: render });
-    editor.setText(sourceText);
-    const initialVersion = editor.getHistoryVersion();
-    subjectUndoStack.forEach((entry) => { if (entry.bodyVersion === 0) entry.bodyVersion = initialVersion; });
-    subjectRedoStack.forEach((entry) => { if (entry.bodyVersion === 0) entry.bodyVersion = initialVersion; });
-    return editor;
+    if (!editorPromise) {
+      editorPromise = loadEditorAdapter().then(({ createEditorAdapter }) => {
+        if (editor) return editor;
+        editor = createEditorAdapter(sourceHost, { onChange: scheduleLiveUpdates, onSelectionChange: syncResourceFromSelection, onModEnter: render });
+        editor.setText(sourceText);
+        const initialVersion = editor.getHistoryVersion();
+        subjectUndoStack.forEach((entry) => { if (entry.bodyVersion === 0) entry.bodyVersion = initialVersion; });
+        subjectRedoStack.forEach((entry) => { if (entry.bodyVersion === 0) entry.bodyVersion = initialVersion; });
+        return editor;
+      }).catch((error) => {
+        editorPromise = null;
+        throw error;
+      });
+    }
+    return editorPromise;
   }
 
   function bodyHistoryVersion() {
@@ -1131,7 +1142,7 @@ import {
       else if (action === 'mode-code') codeModeTab.click();
       else if (action === 'editor-undo') void restoreWorkspaceHistory('undo');
       else if (action === 'editor-redo') void restoreWorkspaceHistory('redo');
-      else if (action === 'editor-cut' || action === 'editor-copy' || action === 'editor-paste' || action === 'editor-select-all') runEditorContextAction(action);
+      else if (action === 'editor-cut' || action === 'editor-copy' || action === 'editor-paste' || action === 'editor-select-all') void runEditorContextAction(action);
       else if (action === 'create-media-floor') appEvents.emit('create-media-floor');
     });
     // startup-gate loads image-manager.js after this bundle. Keep the one bootstrap overlay in
@@ -1158,8 +1169,9 @@ import {
       if (simpleActive && simpleNeedsRender) rebuildSimpleMode();
       if (!simpleActive && !codeActive && advancedNeedsRender) rebuildResourceTree();
       if (codeActive) {
-        ensureEditor();
-        requestAnimationFrame(function () { editor?.layout(); editor?.focus(); });
+        void ensureEditor().then(function (activeEditor) {
+          requestAnimationFrame(function () { activeEditor.layout(); activeEditor.focus(); });
+        }).catch(function (error) { setStatus(error.message, true); });
       }
     }
     tabs.forEach(function (tab, index) {
@@ -1877,7 +1889,7 @@ import {
   }
 
   function initEditContextMenus() {
-    document.addEventListener('contextmenu', function (event) {
+    document.addEventListener('contextmenu', async function (event) {
       if (!(event.target instanceof Element)) return;
       const inSource = sourceHost.contains(event.target);
       const nativeTarget = event.target.closest('input,textarea,[contenteditable="true"]');
@@ -1885,7 +1897,15 @@ import {
       let kind = '';
       let flags = {};
       if (inSource && !nativeInMonacoWidget) {
-        const activeEditor = ensureEditor();
+        event.preventDefault();
+        event.stopPropagation();
+        let activeEditor;
+        try {
+          activeEditor = await ensureEditor();
+        } catch (error) {
+          setStatus(error.message, true);
+          return;
+        }
         const hasSelection = Boolean(activeEditor.getSelectedText());
         kind = 'editor';
         flags = {
@@ -1911,10 +1931,16 @@ import {
     });
   }
 
-  function runEditorContextAction(action) {
-    const activeEditor = ensureEditor();
+  async function runEditorContextAction(action) {
+    let activeEditor;
+    try {
+      activeEditor = await ensureEditor();
+    } catch (error) {
+      setStatus(error.message, true);
+      return;
+    }
     if (action === 'editor-select-all') { activeEditor.selectAll(); return; }
-    if (action === 'editor-paste') { activeEditor.replaceSelections(window.bbcodePreview.readClipboardText()); return; }
+    if (action === 'editor-paste') { activeEditor.replaceSelections(await window.bbcodePreview.readClipboardText()); return; }
     const selected = activeEditor.getSelectedText();
     if (!selected) { activeEditor.focus(); return; }
     window.bbcodePreview.writeClipboardText(selected);
@@ -1923,7 +1949,19 @@ import {
   }
 
   function applyReplacements(replacements, viewState) {
-    const activeEditor = ensureEditor();
+    const task = editorMutationQueue.catch(() => {}).then(() => performReplacements(replacements, viewState));
+    editorMutationQueue = task;
+    return task;
+  }
+
+  async function performReplacements(replacements, viewState) {
+    let activeEditor;
+    try {
+      activeEditor = await ensureEditor();
+    } catch (error) {
+      setStatus(error.message, true);
+      return;
+    }
     const txt = getSourceText();
     const checked = validateReplacements(txt, currentModel && currentModel.generation, replacements);
     if (!checked.ok) {
@@ -2353,7 +2391,7 @@ import {
     addEventListener('resize',()=>{if(active&&resourceTooltip.classList.contains('is-visible'))position(active);});
   }
 
-  function locateCodeRange(start,end) { if(!Number.isInteger(start)||!Number.isInteger(end)||start>end)return; codeModeTab.click(); requestAnimationFrame(()=>{const activeEditor=ensureEditor();activeEditor.layout();activeEditor.setSelection(start,end,true);activeEditor.focus();}); }
+  function locateCodeRange(start,end) { if(!Number.isInteger(start)||!Number.isInteger(end)||start>end)return; codeModeTab.click(); void ensureEditor().then(activeEditor=>requestAnimationFrame(()=>{activeEditor.layout();activeEditor.setSelection(start,end,true);activeEditor.focus();})).catch(error=>setStatus(error.message,true)); }
 
   function renameReplacements(descriptor, value) {
     const ids=Array.from(new Set((descriptor?.tokenIds||[]).filter(Boolean)));
