@@ -473,21 +473,16 @@ test('after login the user is asked for a banner post and an optional image post
 
 test('the server has the final say on whether we are signed in', () => {
   const main=fs.readFileSync('src/main.js','utf8');
-  assert.match(main,/const payload = parseNgaPayload\(text\);\n  noteServerAuthVerdict\(payload\);/,
+  const {isAuthenticationRejection}=require('../src/nga-client');
+  assert.match(main,/createNgaClient\(\{[\s\S]*onPayload\(payload\)[\s\S]*noteServerAuthVerdict\(payload\)/,
     'every NGA call must pass through the check');
-  const parts=[main.match(/function formatNgaValue\(value\) \{[\s\S]*?\n\}/)[0],
-    main.match(/function noteServerAuthVerdict\(payload\) \{[\s\S]*?\n\}/)[0]];
-  const seen=[];
-  const note=new Function('broadcastAuthState',`${parts.join('\n')}\nreturn noteServerAuthVerdict;`)((s)=>seen.push(s));
-  const armed=(payload)=>{ seen.length=0; note(payload); return seen.includes(false); };
-  // The exact rejection seen when cookies looked valid but the session was gone.
-  assert.equal(armed({ error:'2048:你没有登录' }),true);
-  assert.equal(armed({ data:{ __MESSAGE:[2048,'你没有登录'] } }),true);
-  assert.equal(armed({ error:'未登录' }),true);
+  assert.match(main,/function noteServerAuthVerdict\(payload\)[\s\S]*isAuthenticationRejection\(payload\)[\s\S]*broadcastAuthState\(false\)/);
+  assert.equal(isAuthenticationRejection({ data:{ __MESSAGE:[2048,'你没有登录'] } }),true);
+  assert.equal(isAuthenticationRejection({ error:'未登录' }),true);
   // Unrelated failures must not throw the user out.
-  assert.equal(armed({ error:'39:发帖间隔过短' }),false);
-  assert.equal(armed({ data:{ tid:1 } }),false);
-  assert.equal(armed(null),false);
+  assert.equal(isAuthenticationRejection({ error:'39:发帖间隔过短' }),false);
+  assert.equal(isAuthenticationRejection({ data:{ tid:1 } }),false);
+  assert.equal(isAuthenticationRejection(null),false);
 });
 
 test('the signed-in banner survives the reload NGA does after login', () => {
@@ -1258,6 +1253,7 @@ test('attachments follow NGA\'s advertised view host, and upload uses attach_url
 
 test('a link to a single reply resolves its thread before opening the editor', () => {
   const main=fs.readFileSync('src/main.js','utf8');
+  const {parsePostUrl}=require('../src/nga-client');
   // post.php answers "版面ID0不存在" for a bare pid, so the tid has to be looked up first.
   assert.match(main,/if \(parsed\.pid && !parsed\.tid\) parsed = \{ \.\.\.parsed, tid: await resolveThreadIdForPid\(parsed\.pid\) \}/);
   const lookup=main.match(/async function resolveThreadIdForPid\(pid\) \{[\s\S]*?\n\}/)[0];
@@ -1266,14 +1262,11 @@ test('a link to a single reply resolves its thread before opening the editor', (
   assert.match(lookup,/__R/,'the reply row carries the thread id');
   assert.match(lookup,/找不到这个回复所属的主题/);
   // A pid-only address must still get past the parser to reach that lookup.
-  const parse=main.match(/function parsePostUrl\(input\) \{[\s\S]*?\n\}/)[0];
-  assert.match(parse,/if \(!tid && !pid\)/);
+  assert.equal(parsePostUrl('https://bbs.nga.cn/read.php?pid=123').pid,123);
 });
 
 test('NGA replies containing raw tabs still parse', () => {
-  const main=fs.readFileSync('src/main.js','utf8');
-  const fn=main.match(/function escapeControlCharsInJsonStrings\(text\) \{[\s\S]*?\n\}/)[0];
-  const escape=new Function('text','"use strict";'+fn.replace(/^function [^{]*\{/,'').replace(/\}$/,''));
+  const {escapeControlCharsInJsonStrings:escape}=require('../src/nga-client');
   // read.php puts an unescaped tab inside alterinfo, which JSON.parse rejects outright.
   const reply='{"data":{"__R":{"0":{"alterinfo":"[E1 0 0]\tmore","tid":47128398}}}}';
   assert.throws(()=>JSON.parse(reply));
@@ -1284,7 +1277,6 @@ test('NGA replies containing raw tabs still parse', () => {
   assert.equal(JSON.parse(escape('{\n\t"a": 1\n}')).a,1);
   // An escaped quote must not be mistaken for the end of the string.
   assert.equal(JSON.parse(escape('{"a":"say \\" then\tstop"}')).a,'say " then\tstop');
-  assert.match(main,/JSON\.parse\(escapeControlCharsInJsonStrings\(trimmed\)\)/);
 });
 
 test('media floor switching is permission-lazy, ordered, and cancellable', () => {

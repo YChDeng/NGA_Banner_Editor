@@ -2,13 +2,13 @@ const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, sessio
 const fs = require('fs/promises');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const vm = require('vm');
 const { attachmentState, buildAttachmentCatalog, buildMediaView, mergeAttachmentImages, nameImage, parseAttachment, parseImageReference, removeImage, scanManagedImages } = require('./attachment-domain');
 const { mergeFloors, pageInfo, replyCreationResult, rowsFromPayload, updateFloorSubject } = require('./media-floor-domain');
-const { formBody } = require('./post-form-domain');
 const { normalizeExternalUrl } = require('./external-link-domain');
 const { topicPinParams } = require('./topic-pin-domain');
 const { extractBoardBannerHref } = require('./board-banner-domain');
+const { createNgaClient, decodeNgaEditText, formatNgaValue, isAuthenticationRejection, parseNgaPayload, parsePostUrl } = require('./nga-client');
+const { createSaveCoordinator, retryDelay } = require('./save-coordinator');
 
 const rootDir = path.resolve(__dirname, '..');
 const APP_NAME = 'NGA Banner Editor';
@@ -30,7 +30,6 @@ let mainWindowClosing = false;
 let allowMainWindowClose = false;
 let saveTraceSequence = 0;
 let imageMutationQueue = Promise.resolve();
-let postSaveCooldownUntil = 0;
 const DEFAULT_POST_SAVE_COOLDOWN_MS = 3000;
 const IMAGE_OPERATION_TIMEOUT_MS = 60000;
 const IMAGE_UPLOAD_TIMEOUT_PER_FILE_MS = 30000;
@@ -58,6 +57,23 @@ const DEFAULT_UPLOAD_URL = 'https://img8.nga.cn/attach.php';
 let lastUploadUrl = DEFAULT_UPLOAD_URL;
 const NGA_ATTACHMENT_HOST_RE = /^(?:img\d*\.ngacn\.cc|imgs?\d*\.nga\.cn|ngaimg\.178\.com|img\d*\.nga\.178\.com|img\.nga\.donews\.com|img\.nga\.bnbsky\.com|user-file\.nga\.178\.com)$/i;
 const BROWSER_USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+
+const { requestJson, requestText } = createNgaClient({
+  origin: BBS_ORIGIN,
+  onPayload(payload) {
+    noteServerAuthVerdict(payload);
+    noteAttachmentBase(payload);
+  }
+});
+const saveCoordinator = createSaveCoordinator({
+  defaultDurationMs: DEFAULT_POST_SAVE_COOLDOWN_MS,
+  onState(state) {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('post-save:cooldown', state);
+  },
+  onWait({ trace, remainingMs }) {
+    saveLog(trace, 'cooldown-wait', { waitMs: remainingMs });
+  }
+});
 
 protocol.registerSchemesAsPrivileged([
   { scheme: ATTACHMENT_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }
@@ -319,9 +335,7 @@ async function verifySignedIn() {
 // keep insisting it is signed in while every request comes back rejected. The server's answer is
 // the authority, so a rejection like "2048:你没有登录" puts the login gate back up.
 function noteServerAuthVerdict(payload) {
-  const reported = payload && (payload.error ?? (payload.data && payload.data.__MESSAGE));
-  if (!reported) return;
-  if (!/没有登录|未登录|请先登录|请登录/.test(formatNgaValue(reported))) return;
+  if (!isAuthenticationRejection(payload)) return;
   broadcastAuthState(false);
 }
 
@@ -426,194 +440,6 @@ async function openLoginWindow() {
 }
 
 
-function toNumber(value) {
-  if (!value) return undefined;
-  const parsed = Number.parseInt(value, 10);
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
-function normalizeUrl(input) {
-  const trimmed = String(input || '').trim();
-  if (!trimmed) throw new Error('请输入帖子地址');
-  if (/^https?:\/\//i.test(trimmed)) return new URL(trimmed);
-  if (trimmed.startsWith('//')) return new URL('https:' + trimmed);
-  if (trimmed.startsWith('/')) return new URL(trimmed, BBS_ORIGIN);
-  return new URL(BBS_ORIGIN + '/' + trimmed);
-}
-
-function parsePostUrl(input) {
-  const url = normalizeUrl(input);
-  const pathname = url.pathname.toLowerCase();
-  const tid = toNumber(url.searchParams.get('tid'));
-  const pid = toNumber(url.searchParams.get('pid')) || 0;
-  const fid = toNumber(url.searchParams.get('fid'));
-  const stid = toNumber(url.searchParams.get('stid'));
-  const actionParam = url.searchParams.get('action');
-  if (pathname.endsWith('/thread.php') && fid && !tid && !pid) {
-    if (url.hostname.toLowerCase() !== new URL(BBS_ORIGIN).hostname) throw new Error('版面地址必须来自 bbs.nga.cn');
-    return { originalUrl: url.toString(), kind: 'board-banner', fid };
-  }
-  let action = 'modify';
-  if (['modify', 'reply', 'new', 'quote'].includes(actionParam)) action = actionParam;
-  else if (pathname.endsWith('thread.php')) action = 'new';
-  else if (pathname.endsWith('read.php')) action = 'modify';
-  if (action !== 'modify') throw new Error('当前只支持修改已有帖子链接');
-  if (!tid && !pid) throw new Error('目标帖子地址需要包含 tid 或 pid');
-  return { originalUrl: url.toString(), requestedUrl: url.toString(), kind: 'post', action, fid, tid, pid, stid };
-}
-
-async function resolveEditablePostTarget(parsed) {
-  if (!parsed || parsed.kind !== 'board-banner') return parsed;
-  const html = await requestText(getNgaSession(), parsed.originalUrl);
-  const href = extractBoardBannerHref(html);
-  if (!href) throw new Error('该版面当前没有可编辑的版头帖');
-  const resolved = parsePostUrl(new URL(href, BBS_ORIGIN + '/').toString());
-  if (resolved.kind !== 'post') throw new Error('该版面当前没有可编辑的版头帖');
-  return { ...resolved, requestedUrl: parsed.originalUrl, boardFid: parsed.fid };
-}
-
-function formatNgaValue(value) {
-  if (value === undefined || value === null) return '未知错误';
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (Array.isArray(value)) return value.map(formatNgaValue).filter(Boolean).join(' ');
-  if (typeof value === 'object') {
-    const preferred = value.message ?? value.msg ?? value.error ?? value[0] ?? value[1];
-    if (preferred !== undefined) return formatNgaValue(preferred);
-    try { return JSON.stringify(value); } catch { return Object.prototype.toString.call(value); }
-  }
-  return String(value);
-}
-
-function extractBalancedObject(text, marker) {
-  const markerIndex = text.indexOf(marker);
-  if (markerIndex < 0) return null;
-  const start = text.indexOf('{', markerIndex + marker.length);
-  if (start < 0) return null;
-  let depth = 0;
-  let quote = null;
-  let escaped = false;
-  for (let index = start; index < text.length; index += 1) {
-    const char = text[index];
-    if (quote) {
-      if (escaped) escaped = false;
-      else if (char === '\\') escaped = true;
-      else if (char === quote) quote = null;
-      continue;
-    }
-    if (char === '"' || char === "'") quote = char;
-    else if (char === '{') depth += 1;
-    else if (char === '}') {
-      depth -= 1;
-      if (depth === 0) return text.slice(start, index + 1);
-    }
-  }
-  return null;
-}
-
-function extractAssignmentStatement(text, variableName) {
-  const marker = 'var ' + variableName + '=';
-  const altMarker = variableName + '=';
-  const markerIndex = text.indexOf(marker);
-  const startMarker = markerIndex >= 0 ? marker : altMarker;
-  const startIndex = markerIndex >= 0 ? markerIndex : text.indexOf(altMarker);
-  if (startIndex < 0) return null;
-  const objectExpression = extractBalancedObject(text, startMarker);
-  if (!objectExpression) return null;
-  return 'var ' + variableName + '=' + objectExpression + ';';
-}
-
-function evaluateScriptAssignment(script, variableName) {
-  const sandbox = {};
-  vm.createContext(sandbox);
-  vm.runInContext(script, sandbox, { timeout: 1000 });
-  return sandbox[variableName];
-}
-
-// Only characters inside string literals may be escaped; the newlines and tabs that separate JSON
-// tokens have to stay as they are or the result stops being parsable.
-function escapeControlCharsInJsonStrings(text) {
-  let out = '';
-  let inString = false;
-  let escaped = false;
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (!inString) {
-      if (char === '"') inString = true;
-      out += char;
-      continue;
-    }
-    if (escaped) { out += char; escaped = false; continue; }
-    if (char === '\\') { out += char; escaped = true; continue; }
-    if (char === '"') { out += char; inString = false; continue; }
-    const code = text.charCodeAt(index);
-    out += code < 0x20 ? '\\u' + code.toString(16).padStart(4, '0') : char;
-  }
-  return out;
-}
-
-function parseNgaPayload(text) {
-  const trimmed = String(text || '').trim().replace(/^﻿/, '');
-  if (!trimmed) throw new Error('NGA 返回空响应');
-  try { return JSON.parse(trimmed); } catch {}
-  // read.php answers with bare JSON that carries raw tabs inside string values. Browsers eval it
-  // happily but JSON.parse rejects any control character below 0x20, so escape them and retry
-  // before falling back to the script-assignment forms.
-  try { return JSON.parse(escapeControlCharsInJsonStrings(trimmed)); } catch {}
-  const storeStatement = extractAssignmentStatement(trimmed, 'script_muti_get_var_store');
-  if (storeStatement) return evaluateScriptAssignment(storeStatement, 'script_muti_get_var_store');
-  const pageStatement = extractAssignmentStatement(trimmed, '__U');
-  if (pageStatement) return { data: evaluateScriptAssignment(pageStatement, '__U') };
-  const responsePreview = trimmed.slice(0, 180);
-  console.error('[nga-response-parse]', JSON.stringify({ responsePreview }));
-  if (/^</.test(trimmed)) throw new Error('NGA 返回了无法识别的页面，请稍后重试');
-  throw new Error('NGA 返回了无法识别的数据，请稍后重试');
-}
-
-function responseCharset(response) {
-  const contentType = response.headers.get('content-type') || '';
-  const match = contentType.match(/charset=([^;]+)/i);
-  return match && match[1] ? match[1].trim().replace(/^['"]|['"]$/g, '') : 'utf-8';
-}
-
-function decodeResponse(buffer, charset) {
-  try { return new TextDecoder(charset).decode(buffer); } catch { return new TextDecoder('utf-8').decode(buffer); }
-}
-
-async function requestText(ngaSession, url, init = {}) {
-  const response = await ngaSession.fetch(url, {
-    method: init.method || 'GET',
-    body: init.body,
-    headers: init.headers,
-    signal: init.signal
-  });
-  const buffer = await response.arrayBuffer();
-  const text = decodeResponse(buffer, responseCharset(response));
-  if (!response.ok && !init.allowHttpError) {
-    console.error('[nga-http]', JSON.stringify({ url, status: response.status, responsePreview: text.slice(0, 160) }));
-    throw new Error('NGA 请求失败，请稍后重试（HTTP ' + response.status + '）');
-  }
-  return text;
-}
-
-async function requestJson(ngaSession, url, form, signal, formOptions) {
-  const requestForm = url.includes('/post.php') ? { __inchst: 'UTF-8', ...form } : form;
-  const text = await requestText(ngaSession, url, {
-    method: 'POST',
-    body: formBody(requestForm, formOptions),
-    signal,
-    allowHttpError: true,
-    headers: {
-      'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
-      origin: BBS_ORIGIN,
-      referer: BBS_ORIGIN + '/'
-    }
-  });
-  const payload = parseNgaPayload(text);
-  noteServerAuthVerdict(payload);
-  noteAttachmentBase(payload);
-  return payload;
-}
-
 // The webpage reads __ATTACH_BASE_VIEW once per page load and prefixes every attachment with it.
 // API replies carry the same value as _ATTACH_BASE_VIEW; following it is the equivalent of a
 // refresh, which is how NGA itself picks up a host move.
@@ -641,17 +467,6 @@ function noteUploadUrl(data) {
   } catch {}
 }
 
-function decodeNgaEditText(value) {
-  return String(value == null ? '' : value)
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&#92;/g, '\\')
-    .replace(/&#36;/g, '$')
-    .replace(/&amp;/g, '&');
-}
 function asAttachmentArray(attachs) {
   if (!attachs || typeof attachs !== 'object') return [];
   if (Array.isArray(attachs)) return attachs;
@@ -734,40 +549,20 @@ function responseError(response) {
   return '';
 }
 
-function retryDelay(errorText) {
-  if (!/^39:/.test(errorText)) return 0;
-  const match = String(errorText).match(/(\d+)\s*\u79d2/);
-  const seconds = match ? Number.parseInt(match[1], 10) : 1;
-  return (Number.isFinite(seconds) && seconds >= 0 ? seconds + 1 : 2) * 1000;
-}
-
 function saveLog(trace, event, details = {}) {
   console.info('[nga-save]', JSON.stringify({ trace, event, ...details }));
 }
 
 function cooldownState(reason = '') {
-  return { until: postSaveCooldownUntil, remainingMs: Math.max(0, postSaveCooldownUntil - Date.now()), reason };
-}
-
-function broadcastSaveCooldown(reason) {
-  const state = cooldownState(reason);
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('post-save:cooldown', state);
-  return state;
+  return saveCoordinator.state(reason);
 }
 
 function startSaveCooldown(durationMs, reason) {
-  const safeDuration = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : DEFAULT_POST_SAVE_COOLDOWN_MS;
-  postSaveCooldownUntil = Math.max(postSaveCooldownUntil, Date.now() + safeDuration);
-  return broadcastSaveCooldown(reason);
+  return saveCoordinator.start(durationMs, reason);
 }
 
 async function waitForSaveCooldown(trace) {
-  const remainingMs = Math.max(0, postSaveCooldownUntil - Date.now());
-  if (!remainingMs) return;
-  saveLog(trace, 'cooldown-wait', { waitMs: remainingMs });
-  broadcastSaveCooldown('waiting');
-  await sleep(remainingMs);
-  broadcastSaveCooldown('ready');
+  await saveCoordinator.wait(trace);
 }
 
 async function openEditablePostContext(parsed, options = {}, gate = {}) {
@@ -775,7 +570,7 @@ async function openEditablePostContext(parsed, options = {}, gate = {}) {
   const trace = ++saveTraceSequence;
   let rateLimitRetries = 0;
   while (true) {
-    const remainingMs = Math.max(0, postSaveCooldownUntil - Date.now());
+    const remainingMs = cooldownState().remainingMs;
     if (remainingMs) {
       if (gate.notify) {
         broadcastImageOperation({
@@ -1378,7 +1173,7 @@ async function closeMainWindowSafely() {
     console.error('[nga-image-close]', error);
     broadcastImageOperation({ busy: true, phase: 'closing-error', message: '关闭前保存失败：' + error.message });
   }
-  if (failed && postSaveCooldownUntil <= Date.now()) startSaveCooldown(DEFAULT_POST_SAVE_COOLDOWN_MS, 'window-close-failed');
+  if (failed && !saveCoordinator.isActive()) startSaveCooldown(DEFAULT_POST_SAVE_COOLDOWN_MS, 'window-close-failed');
   await waitForSaveCooldown(++saveTraceSequence);
   allowMainWindowClose = true;
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
