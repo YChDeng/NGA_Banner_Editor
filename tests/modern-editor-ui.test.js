@@ -1,5 +1,6 @@
-﻿const fs=require('fs'),assert=require('assert');const test=require('node:test');const html=fs.readFileSync('src/index.html','utf8'),css=fs.readFileSync('src/app.css','utf8'),adapter=fs.readFileSync('src/editor-adapter.js','utf8'),renderer=fs.readFileSync('src/renderer.js','utf8');assert.match(html,/id="resourceSearch"/);assert.match(html,/id="resourceInspector"/);assert.match(css,/grid-template-rows:auto auto minmax\(0,1fr\) auto/);assert.doesNotMatch(css,/\.cm-editor/);assert.match(adapter,/editor\.api\.js/);for(const component of ['findController','contextmenu','bracketMatching'])assert.match(adapter,new RegExp(component));assert.doesNotMatch(adapter,/editor\.main\.js/);assert.match(adapter,/ResizeObserver/);assert.match(adapter,/contextmenu:false/);assert.match(renderer,/function resourceMatchesQuery/);assert.match(renderer,/function selectResource/);
+﻿const fs=require('fs'),assert=require('assert');const test=require('node:test');const html=fs.readFileSync('src/index.html','utf8'),css=readStyles(),adapter=fs.readFileSync('src/editor-adapter.js','utf8'),renderer=fs.readFileSync('src/renderer.js','utf8');assert.match(html,/id="resourceSearch"/);assert.match(html,/id="resourceInspector"/);assert.match(css,/grid-template-rows:auto auto minmax\(0,1fr\) auto/);assert.doesNotMatch(css,/\.cm-editor/);assert.match(adapter,/editor\.api\.js/);for(const component of ['findController','contextmenu','bracketMatching'])assert.match(adapter,new RegExp(component));assert.doesNotMatch(adapter,/editor\.main\.js/);assert.match(adapter,/ResizeObserver/);assert.match(adapter,/contextmenu:false/);assert.match(renderer,/function resourceMatchesQuery/);assert.match(renderer,/function selectResource/);
 
+function readStyles(){return fs.readFileSync('src/editor.css','utf8')+fs.readFileSync('src/app.css','utf8');}
 assert.match(html,/id="resourceTooltip"/);
 assert.match(fs.readFileSync('src/banner-model-view.js','utf8'),/ancestorNames/);
 assert.doesNotMatch(renderer,/resource-breadcrumb/);
@@ -7,17 +8,17 @@ assert.match(renderer,/data-tooltip-kind/);
 assert.match(renderer,/function initResourceTooltip/);
 assert.doesNotMatch(renderer,/item.type === 'image' ? '??'/);
 
-const renderer2=fs.readFileSync('src/renderer.js','utf8'),html2=fs.readFileSync('src/index.html','utf8'),css2=fs.readFileSync('src/app.css','utf8');assert.match(renderer2,/function renderLeafNode/);assert.match(renderer2,/data-node-kind=\"'\+escapeHtml\(item\.modelKind\)/);assert.match(renderer2,/data-lucide=/);assert.match(renderer2,/createIcons/);assert.doesNotMatch(renderer2,/codicon-device-camera|codicon-file-media/);assert.match(renderer2,/initResourceContextMenu/);assert.doesNotMatch(renderer2,/const rename = tokenIds/);assert.match(html2,/id=\"resourceContextMenu\"/);assert.match(css2,/top:calc\(var\(--depth,0\) \* var\(--tree-summary-height\)\)/);
+const renderer2=fs.readFileSync('src/renderer.js','utf8'),html2=fs.readFileSync('src/index.html','utf8'),css2=readStyles();assert.match(renderer2,/function renderLeafNode/);assert.match(renderer2,/data-node-kind=\"'\+escapeHtml\(item\.modelKind\)/);assert.match(renderer2,/data-lucide=/);assert.match(renderer2,/createIcons/);assert.doesNotMatch(renderer2,/codicon-device-camera|codicon-file-media/);assert.match(renderer2,/initResourceContextMenu/);assert.doesNotMatch(renderer2,/const rename = tokenIds/);assert.match(html2,/id=\"resourceContextMenu\"/);assert.match(css2,/top:calc\(var\(--depth,0\) \* var\(--tree-summary-height\)\)/);
 
-const css3=fs.readFileSync('src/app.css','utf8'),renderer3=fs.readFileSync('src/renderer.js','utf8');assert.match(css3,/resource-fields input\[type="url"\]/);assert.match(css3,/resource-inspector .resource-url-input { width:100%; min-width:0; }/);assert.match(css3,/resource-detail-header strong {[^}]*font-size:11px/);assert.match(renderer3,/logicalPath=item\.logicalPath/);assert.match(renderer3,/name=item\.leafName/);assert.match(renderer3,/currentProjectedResourceById\.get\(selectedResourceId\)/);assert.doesNotMatch(renderer3,/logicalPath\.at\(-2\)|slotName=item\.slotName|currentModel\?\.blocks\.find\(block=>block\.logicalId/);assert.match(renderer3,/inspector-parent-placeholder/);assert.match(renderer3,/data-tooltip-kind="path"/);
+const css3=readStyles(),renderer3=fs.readFileSync('src/renderer.js','utf8');assert.match(css3,/resource-fields input\[type="url"\]/);assert.match(css3,/resource-inspector .resource-url-input { width:100%; min-width:0; }/);assert.match(css3,/resource-detail-header strong {[^}]*font-size:11px/);assert.match(renderer3,/logicalPath=item\.logicalPath/);assert.match(renderer3,/name=item\.leafName/);assert.match(renderer3,/currentProjectedResourceById\.get\(selectedResourceId\)/);assert.doesNotMatch(renderer3,/logicalPath\.at\(-2\)|slotName=item\.slotName|currentModel\?\.blocks\.find\(block=>block\.logicalId/);assert.match(renderer3,/inspector-parent-placeholder/);assert.match(renderer3,/data-tooltip-kind="path"/);
 
 const adapter4=fs.readFileSync('src/editor-adapter.js','utf8');assert.match(adapter4,/setTokensProvider/);assert.match(adapter4,/getInitialState/);assert.match(adapter4,/tokenizeLine/);assert.doesNotMatch(adapter4,/decorateSyntax/);assert.match(adapter4,/setModelMarkers/);
 
-const imageManager=fs.readFileSync('src/image-manager.js','utf8'),appCss=fs.readFileSync('src/app.css','utf8');assert.ok(imageManager.includes('draggable="true"'));assert.ok(imageManager.includes('application/x-nga-image'));assert.ok(renderer3.includes('data-drop-target="image-slot"'));assert.ok(renderer3.includes('applyReplacements([{start:item.urlRange.start'));assert.ok(appCss.includes('resource-row[data-drop-target="image-slot"]'));
+const imageManager=fs.readFileSync('src/image-manager.js','utf8'),appCss=readStyles();assert.ok(imageManager.includes('draggable="true"'));assert.ok(imageManager.includes('application/x-nga-image'));assert.ok(renderer3.includes('data-drop-target="image-slot"'));assert.ok(renderer3.includes('applyReplacements([{start:item.urlRange.start'));assert.ok(appCss.includes('resource-row[data-drop-target="image-slot"]'));
 
 const mediaRenderer=fs.readFileSync('src/renderer.js','utf8'),mediaManager=fs.readFileSync('src/image-manager.js','utf8');assert.doesNotMatch(mediaRenderer,/function syncDefaultMediaPost/);assert.match(mediaRenderer,/nga:default-media-post/);assert.match(mediaManager,/nga:default-media-post/);assert.match(mediaManager,/loadRequestVersion/);assert.match(mediaManager,/loadPost\(url\)/);
 
-const compactHtml=fs.readFileSync('src/index.html','utf8'),compactCss=fs.readFileSync('src/app.css','utf8'),compactRenderer=fs.readFileSync('src/renderer.js','utf8'),compactManager=fs.readFileSync('src/image-manager.js','utf8');assert.match(compactHtml,/class="toolbar main-toolbar"/);assert.match(compactHtml,/class="resource-tools" id="resourceTools" hidden/);assert.doesNotMatch(compactHtml,/class="resource-panel-title"/);assert.doesNotMatch(compactRenderer,/共 ' \+ resources\.length/);assert.match(compactRenderer,/resourceTools\.hidden = codeActive/);assert.match(compactRenderer,/const openedMessage = '已打开版头帖：'/);assert.match(compactCss,/\.post-status \{ display:none; \}/);assert.match(compactHtml,/id="imageManagerHoverPreview"/);assert.match(compactManager,/function initHoverPreview/);assert.match(compactManager,/data-preview-url/);assert.match(compactCss,/--checkerboard:/);assert.match(compactCss,/resource-tooltip img[^}]*background:var\(--checkerboard\)/);assert.match(compactCss,/resource-hover-preview[^}]*background:\s*var\(--checkerboard\)/);
+const compactHtml=fs.readFileSync('src/index.html','utf8'),compactCss=readStyles(),compactRenderer=fs.readFileSync('src/renderer.js','utf8'),compactManager=fs.readFileSync('src/image-manager.js','utf8');assert.match(compactHtml,/class="toolbar main-toolbar"/);assert.match(compactHtml,/class="resource-tools" id="resourceTools" hidden/);assert.doesNotMatch(compactHtml,/class="resource-panel-title"/);assert.doesNotMatch(compactRenderer,/共 ' \+ resources\.length/);assert.match(compactRenderer,/resourceTools\.hidden = codeActive/);assert.match(compactRenderer,/const openedMessage = '已打开版头帖：'/);assert.match(compactCss,/\.post-status \{ display:none; \}/);assert.match(compactHtml,/id="imageManagerHoverPreview"/);assert.match(compactManager,/function initHoverPreview/);assert.match(compactManager,/data-preview-url/);assert.match(compactCss,/--checkerboard:/);assert.match(compactCss,/resource-tooltip img[^}]*background:var\(--checkerboard\)/);assert.match(compactCss,/resource-hover-preview[^}]*background:\s*var\(--checkerboard\)/);
 
 const imageCss=fs.readFileSync('src/image-manager.css','utf8');assert.match(imageCss,/\.image-gallery \.preview \{[^}]*display:flex[^}]*height:112px/);assert.match(imageCss,/\.image-gallery \.preview img \{[^}]*max-width:100%[^}]*max-height:100%/);assert.match(compactCss,/resource-tooltip img[^}]*max-width:100%[^}]*max-height:132px/);assert.match(compactManager,/hideHoverPreview\(\);\n    window\.__ngaImageDragActive = true/);assert.match(compactRenderer,/if\(!target\)\{event\.dataTransfer\.dropEffect='none';return;\}/);
 
@@ -31,7 +32,7 @@ test('numeric style controls support thousandth precision', () => {
 
 test('quick sorting, common posts, export, browser actions and workspace restore are wired', () => {
   const html = fs.readFileSync('src/index.html', 'utf8');
-  const chrome = fs.readFileSync('src/chrome.css', 'utf8');
+  const chrome = fs.readFileSync('src/app.css', 'utf8');
   const renderer = fs.readFileSync('src/renderer.js', 'utf8');
   const imageManager = fs.readFileSync('src/image-manager.js', 'utf8');
   const main = fs.readFileSync('src/main.js', 'utf8');
@@ -58,7 +59,7 @@ test('quick sorting, common posts, export, browser actions and workspace restore
 });
 
 test('the preview reproduces NGA post typography without app box-model leakage', () => {
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   assert.match(css,/\.preview-content \{[^}]*font-size: 1\.085em;[^}]*line-height: 1\.9em;[^}]*overflow-wrap: break-word;[^}]*word-break: break-all;/);
   assert.match(css,/\.preview-content,\s*\.preview-content \* \{\s*box-sizing: content-box;/);
   assert.match(css,/\.preview-content \.fixblk div\[style\*="display:inline-block"\]\[style\*="font-size:"\] \{\s*vertical-align: top;/);
@@ -66,24 +67,24 @@ test('the preview reproduces NGA post typography without app box-model leakage',
 
 const statusHtml=fs.readFileSync('src/index.html','utf8'),statusRenderer=fs.readFileSync('src/renderer.js','utf8'),statusMain=fs.readFileSync('src/main.js','utf8'),statusPreload=fs.readFileSync('src/preload.js','utf8');for(const id of ['mainPostStatus','mediaPostStatus','errorStatus','loginStatus','loginGate','postSetupGate'])assert.match(statusHtml,new RegExp('id=\"'+id+'\"'));assert.match(statusRenderer,/function updateStatusbar/);assert.match(statusRenderer,/function lockWorkspace/);assert.match(statusRenderer,/appShell\.inert = !authenticated \|\| !postSetupGate\.hidden/);assert.match(statusMain,/function requireNgaAuth/);assert.match(statusMain,/loginSuccessOverlayScript/);assert.match(statusPreload,/onAuthState/);assert.match(statusPreload,/onLoginSuccess/);
 
-const finalHtml=fs.readFileSync('src/index.html','utf8'),finalCss=fs.readFileSync('src/app.css','utf8'),finalRenderer=fs.readFileSync('src/renderer.js','utf8');assert.match(finalHtml,/<main class="app-shell"[\s\S]*?<section class="workbench-pane"[\s\S]*?<\/section>\s*<footer id="statusbar"/);assert.doesNotMatch(finalHtml,/class="global-bar"|class="preview-toolbar"/);assert.match(finalCss,/\.app-shell \{ grid-template-rows:min\(25em,calc\(100vh - 249px\)\) 5px minmax\(220px,1fr\) 24px; \}/);assert.doesNotMatch(finalCss,/\.statusbar \{[^}]*background:var\(--vscode-status\)/);assert.match(finalCss,/\.statusbar-warning::before/);assert.match(finalCss,/\.statusbar-errors\.is-error::before/);assert.match(finalRenderer,/function updateStatusbar/);assert.match(finalRenderer,/updateResourceList\(text\)/);
+const finalHtml=fs.readFileSync('src/index.html','utf8'),finalCss=readStyles(),finalRenderer=fs.readFileSync('src/renderer.js','utf8');assert.match(finalHtml,/<main class="app-shell"[\s\S]*?<section class="workbench-pane"[\s\S]*?<\/section>\s*<footer id="statusbar"/);assert.doesNotMatch(finalHtml,/class="global-bar"|class="preview-toolbar"/);assert.match(finalCss,/\.app-shell \{ grid-template-rows:min\(25em,calc\(100vh - 249px\)\) 5px minmax\(220px,1fr\) 24px; \}/);assert.doesNotMatch(finalCss,/\.statusbar \{[^}]*background:var\(--vscode-status\)/);assert.match(finalCss,/\.statusbar-warning::before/);assert.match(finalCss,/\.statusbar-errors\.is-error::before/);assert.match(finalRenderer,/function updateStatusbar/);assert.match(finalRenderer,/updateResourceList\(text\)/);
 const syncMain=fs.readFileSync('src/main.js','utf8'),syncPreload=fs.readFileSync('src/preload.js','utf8');assert.match(syncMain,/media:content', \{ content: mainPostContext\.content, attachments: mainPostContext\.attachments/);assert.match(syncPreload,/onMediaContent: \(callback\) => ipcRenderer\.on\('media:content', \(_event, context\) => callback\(context\)\)/);assert.match(finalRenderer,/\.\.\.\(typeof context === 'object' \? context : \{\}\), content/);assert.match(finalRenderer,/const bodyChanged = content !== publishedContent/);assert.match(finalRenderer,/if \(bodyChanged\) \{\s*setSourceValue\(content\);\s*resetWorkspaceHistory\(\);/);assert.match(finalRenderer,/else if \(subjectCommitted\) \{\s*subjectUndoStack\.length = 0;\s*subjectRedoStack\.length = 0;/);
 
 
 
 const finalMain=fs.readFileSync('src/main.js','utf8'),finalPreload=fs.readFileSync('src/preload.js','utf8');assert.match(finalHtml,/id="errorStatus"/);assert.doesNotMatch(finalHtml,/pinnedErrorStatus|pinnedImageWarning/);assert.doesNotMatch(finalRenderer,/validatePinnedRender|refreshQuotaMetadata|collectPinnedImageReferences|inTopImg/);assert.doesNotMatch(finalMain,/quota:image-metadata|imageQuotaMetadata/);assert.doesNotMatch(finalPreload,/imageQuotaMetadata/);
 
-const colorRenderer=fs.readFileSync('src/renderer.js','utf8'),colorCss=fs.readFileSync('src/app.css','utf8');assert.match(colorRenderer,/renderColorField\(field\.label, field\.value, field\.range, field\.kind === 'color-alpha'\)/);assert.match(colorRenderer,/data-edit-kind="color-alpha"/);assert.match(colorRenderer,/maxlength="7"/);assert.match(colorCss,/\.color-swatch-input::-webkit-color-swatch/);assert.match(colorCss,/appearance: none/);
+const colorRenderer=fs.readFileSync('src/renderer.js','utf8'),colorCss=readStyles();assert.match(colorRenderer,/renderColorField\(field\.label, field\.value, field\.range, field\.kind === 'color-alpha'\)/);assert.match(colorRenderer,/data-edit-kind="color-alpha"/);assert.match(colorRenderer,/maxlength="7"/);assert.match(colorCss,/\.color-swatch-input::-webkit-color-swatch/);assert.match(colorCss,/appearance: none/);
 
-const alphaRenderer=fs.readFileSync('src/renderer.js','utf8'),alphaCss=fs.readFileSync('src/app.css','utf8'),undoAdapter=fs.readFileSync('src/editor-adapter.js','utf8');assert.doesNotMatch(alphaRenderer,/color-alpha-control/);assert.match(alphaRenderer,/color-alpha-range/);assert.match(alphaRenderer,/data-color-alpha="1"/);assert.match(alphaCss,/\.color-alpha-preview-fill/);assert.match(alphaCss,/height: 34px/);assert.match(undoAdapter,/undo:\(\)=>model\.undo\(\)/);assert.match(undoAdapter,/redo:\(\)=>model\.redo\(\)/);assert.match(undoAdapter,/canUndo:\(\)=>model\.canUndo\(\)/);assert.match(undoAdapter,/getHistoryVersion:\(\)=>model\.getAlternativeVersionId\(\)/);assert.match(alphaRenderer,/function initBbcodeUndoRouting/);assert.match(alphaRenderer,/event\.target === bannerSubjectInput/);assert.match(alphaRenderer,/event\.stopPropagation\(\)/);assert.match(alphaRenderer,/function restoreWorkspaceHistory/);
+const alphaRenderer=fs.readFileSync('src/renderer.js','utf8'),alphaCss=readStyles(),undoAdapter=fs.readFileSync('src/editor-adapter.js','utf8');assert.doesNotMatch(alphaRenderer,/color-alpha-control/);assert.match(alphaRenderer,/color-alpha-range/);assert.match(alphaRenderer,/data-color-alpha="1"/);assert.match(alphaCss,/\.color-alpha-preview-fill/);assert.match(alphaCss,/height: 34px/);assert.match(undoAdapter,/undo:\(\)=>model\.undo\(\)/);assert.match(undoAdapter,/redo:\(\)=>model\.redo\(\)/);assert.match(undoAdapter,/canUndo:\(\)=>model\.canUndo\(\)/);assert.match(undoAdapter,/getHistoryVersion:\(\)=>model\.getAlternativeVersionId\(\)/);assert.match(alphaRenderer,/function initBbcodeUndoRouting/);assert.match(alphaRenderer,/event\.target === bannerSubjectInput/);assert.match(alphaRenderer,/event\.stopPropagation\(\)/);assert.match(alphaRenderer,/function restoreWorkspaceHistory/);
 
-const simpleHtml=fs.readFileSync('src/index.html','utf8'),simpleRenderer=fs.readFileSync('src/renderer.js','utf8'),simpleCss=fs.readFileSync('src/app.css','utf8');for(const id of ['simpleModeTab','simpleModePanel','simpleBlockList','simpleInspector'])assert.equal((simpleHtml.match(new RegExp('id="'+id+'"','g'))||[]).length,1);for(const name of ['simpleBlockVisible','rebuildSimpleMode','renderSimpleInspector','renderSimpleSlot'])assert.equal((simpleRenderer.match(new RegExp('function '+name,'g'))||[]).length,1);assert.match(simpleRenderer,/simpleDirectoryOpenState.has\(child.key\)\?simpleDirectoryOpenState.get\(child.key\):!child.isSystemUncategorized/);assert.doesNotMatch(simpleRenderer,/return !node\.isSystemUncategorized/);assert.match(simpleRenderer,/const visible=currentModel\.blocks\.filter\(block=>!block\.hiddenInSimpleMode\)/);assert.doesNotMatch(simpleRenderer,/!block\.virtual&&!block\.hiddenInSimpleMode/);assert.match(simpleRenderer,/function directSimpleResources/);assert.match(simpleRenderer,/block\.children\.filter\(child=>child\.isLeaf\)\.flatMap\(child=>filteredResources\(child\.resources/);assert.match(simpleRenderer,/renderResourceEditor\(item,\{simple:true\}\)/);assert.match(simpleRenderer,/function renderImageEditor\(item, options = \{\}\)/);assert.match(simpleRenderer,/!options\.simple && item\.params/);assert.match(simpleRenderer,/simple-image-clear/);assert.match(simpleCss,/\.simple-workspace/);assert.doesNotMatch(simpleRenderer,/color-alpha-popover|data-alpha-picker-toggle|toggleAlphaPicker/);assert.match(simpleRenderer,/color-alpha-inline/);assert.match(simpleRenderer,/data-edit-kind="color-alpha-range"/);
+const simpleHtml=fs.readFileSync('src/index.html','utf8'),simpleRenderer=fs.readFileSync('src/renderer.js','utf8'),simpleCss=readStyles();for(const id of ['simpleModeTab','simpleModePanel','simpleBlockList','simpleInspector'])assert.equal((simpleHtml.match(new RegExp('id="'+id+'"','g'))||[]).length,1);for(const name of ['simpleBlockVisible','rebuildSimpleMode','renderSimpleInspector','renderSimpleSlot'])assert.equal((simpleRenderer.match(new RegExp('function '+name,'g'))||[]).length,1);assert.match(simpleRenderer,/simpleDirectoryOpenState.has\(child.key\)\?simpleDirectoryOpenState.get\(child.key\):!child.isSystemUncategorized/);assert.doesNotMatch(simpleRenderer,/return !node\.isSystemUncategorized/);assert.match(simpleRenderer,/const visible=currentModel\.blocks\.filter\(block=>!block\.hiddenInSimpleMode\)/);assert.doesNotMatch(simpleRenderer,/!block\.virtual&&!block\.hiddenInSimpleMode/);assert.match(simpleRenderer,/function directSimpleResources/);assert.match(simpleRenderer,/block\.children\.filter\(child=>child\.isLeaf\)\.flatMap\(child=>filteredResources\(child\.resources/);assert.match(simpleRenderer,/renderResourceEditor\(item,\{simple:true\}\)/);assert.match(simpleRenderer,/function renderImageEditor\(item, options = \{\}\)/);assert.match(simpleRenderer,/!options\.simple && item\.params/);assert.match(simpleRenderer,/simple-image-clear/);assert.match(simpleCss,/\.simple-workspace/);assert.doesNotMatch(simpleRenderer,/color-alpha-popover|data-alpha-picker-toggle|toggleAlphaPicker/);assert.match(simpleRenderer,/color-alpha-inline/);assert.match(simpleRenderer,/data-edit-kind="color-alpha-range"/);
 
-const simpleTreeRenderer=fs.readFileSync('src/renderer.js','utf8'),simpleTreeCss=fs.readFileSync('src/app.css','utf8');assert.match(simpleTreeRenderer,/function renderSimpleBlockTree/);assert.match(simpleTreeRenderer,/class=\"catalog-dir simple-catalog-dir/);assert.match(simpleTreeRenderer,/simpleDirectoryOpenState/);assert.match(simpleTreeRenderer,/function renderSimpleBlockIcons/);for(const icon of ['image','type','link','settings-2'])assert.match(simpleTreeRenderer,new RegExp(icon));assert.match(simpleTreeRenderer,/directSimpleResources\(block\)/);assert.doesNotMatch(simpleTreeCss,/\.simple-block-row/);assert.match(simpleTreeCss,/\.simple-catalog-dir\.is-active > \.simple-tree-row/);assert.match(simpleTreeRenderer,/const dropAttrs=item\.type==='image'\?' data-drop-target=\"image-slot\" data-drop-stable-id=/);assert.match(simpleTreeRenderer,/advancedModePanel\.contains\(node\) \|\| simpleModePanel\.contains\(node\)/);assert.match(simpleTreeRenderer,/const dropWorkspace = document\.querySelector\('\.editor-pane'\)/);
+const simpleTreeRenderer=fs.readFileSync('src/renderer.js','utf8'),simpleTreeCss=readStyles();assert.match(simpleTreeRenderer,/function renderSimpleBlockTree/);assert.match(simpleTreeRenderer,/class=\"catalog-dir simple-catalog-dir/);assert.match(simpleTreeRenderer,/simpleDirectoryOpenState/);assert.match(simpleTreeRenderer,/function renderSimpleBlockIcons/);for(const icon of ['image','type','link','settings-2'])assert.match(simpleTreeRenderer,new RegExp(icon));assert.match(simpleTreeRenderer,/directSimpleResources\(block\)/);assert.doesNotMatch(simpleTreeCss,/\.simple-block-row/);assert.match(simpleTreeCss,/\.simple-catalog-dir\.is-active > \.simple-tree-row/);assert.match(simpleTreeRenderer,/const dropAttrs=item\.type==='image'\?' data-drop-target=\"image-slot\" data-drop-stable-id=/);assert.match(simpleTreeRenderer,/advancedModePanel\.contains\(node\) \|\| simpleModePanel\.contains\(node\)/);assert.match(simpleTreeRenderer,/const dropWorkspace = document\.querySelector\('\.editor-pane'\)/);
 
-const previewDropRenderer=fs.readFileSync('src/renderer.js','utf8'),previewDropCss=fs.readFileSync('src/app.css','utf8');assert.match(previewDropRenderer,/const leftSpace=anchorRect\.left-margin-gap, rightSpace=window\.innerWidth-anchorRect\.right-margin-gap/);assert.match(previewDropRenderer,/const overlapsAnchor=left<anchorRect\.right\+gap&&left\+width>anchorRect\.left-gap/);assert.doesNotMatch(previewDropRenderer,/const resourceRect = resourceList\.getBoundingClientRect\(\)/);assert.match(previewDropCss,/\.simple-slot-card\[data-drop-target="image-slot"\]\.is-drop-target/);assert.match(previewDropCss,/\.resource-detail\[data-drop-target="image-slot"\]\.is-drop-target, \.simple-slot-card/);assert.match(previewDropRenderer,/dropWorkspace\.querySelectorAll\('\.is-drop-target'\)/);assert.match(previewDropRenderer,/addEventListener\('dragend',clear\)/);
+const previewDropRenderer=fs.readFileSync('src/renderer.js','utf8'),previewDropCss=readStyles();assert.match(previewDropRenderer,/const leftSpace=anchorRect\.left-margin-gap, rightSpace=window\.innerWidth-anchorRect\.right-margin-gap/);assert.match(previewDropRenderer,/const overlapsAnchor=left<anchorRect\.right\+gap&&left\+width>anchorRect\.left-gap/);assert.doesNotMatch(previewDropRenderer,/const resourceRect = resourceList\.getBoundingClientRect\(\)/);assert.match(previewDropCss,/\.simple-slot-card\[data-drop-target="image-slot"\]\.is-drop-target/);assert.match(previewDropCss,/\.resource-detail\[data-drop-target="image-slot"\]\.is-drop-target, \.simple-slot-card/);assert.match(previewDropRenderer,/dropWorkspace\.querySelectorAll\('\.is-drop-target'\)/);assert.match(previewDropRenderer,/addEventListener\('dragend',clear\)/);
 
-const leafTreeRenderer=fs.readFileSync('src/renderer.js','utf8'),leafTreeCss=fs.readFileSync('src/app.css','utf8');assert.match(leafTreeRenderer,/function visibleSimpleChildBlocks/);assert.match(leafTreeRenderer,/hasChildren=childBlocks\.length>0/);assert.match(leafTreeRenderer,/simple-tree-spacer/);assert.match(leafTreeRenderer,/hasChildren\?'<div class="simple-tree-children"/);assert.match(leafTreeCss,/\.simple-tree-row/);assert.doesNotMatch(leafTreeRenderer,/<details class="catalog-dir simple-catalog-dir/);
+const leafTreeRenderer=fs.readFileSync('src/renderer.js','utf8'),leafTreeCss=readStyles();assert.match(leafTreeRenderer,/function visibleSimpleChildBlocks/);assert.match(leafTreeRenderer,/hasChildren=childBlocks\.length>0/);assert.match(leafTreeRenderer,/simple-tree-spacer/);assert.match(leafTreeRenderer,/hasChildren\?'<div class="simple-tree-children"/);assert.match(leafTreeCss,/\.simple-tree-row/);assert.doesNotMatch(leafTreeRenderer,/<details class="catalog-dir simple-catalog-dir/);
 
 const occupancyRenderer=fs.readFileSync('src/renderer.js','utf8');assert.match(occupancyRenderer,/occupancyTone\(items\.filter\(item=>item\.type===type\)\)/);assert.match(occupancyRenderer,/label=metadata\.label\+'：'\+tone\.label/);assert.match(occupancyRenderer,/<span class="simple-block-icons">/);assert.doesNotMatch(occupancyRenderer,/simple-block-icons '\+tone\.className/);assert.match(occupancyRenderer,/warnings=item\.errors\?\.length\?'<div class="resource-item-errors">'/);assert.match(occupancyRenderer,/renderResourceEditor\(item\)\+warnings/);
 
@@ -125,7 +126,7 @@ test('attachment urls are routed through the nga-img proxy scheme', () => {
 });
 
 test('thumbnails hug the picture so the checkerboard marks only transparent pixels', () => {
-  const css=fs.readFileSync('src/app.css','utf8'), managerCss=fs.readFileSync('src/image-manager.css','utf8');
+  const css=readStyles(), managerCss=fs.readFileSync('src/image-manager.css','utf8');
   const renderer=fs.readFileSync('src/renderer.js','utf8');
   // A fixed-size box plus object-fit letterboxes the image and paints the checkerboard past it.
   assert.doesNotMatch(css,/\.simple-image-preview \.resource-thumb \{[^}]*width:7em/);
@@ -139,7 +140,7 @@ test('thumbnails hug the picture so the checkerboard marks only transparent pixe
 });
 
 test('theme tokens and control affordances survive dark mode', () => {
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   // The unconditional :root later in the file overrides the first dark block, so the dark
   // override that follows it must re-declare every token it clobbers.
   const dark=css.match(/@media \(prefers-color-scheme:dark\) \{ :root \{([^}]*)\}/)[1];
@@ -151,7 +152,7 @@ test('theme tokens and control affordances survive dark mode', () => {
 });
 
 test('file picker stays keyboard reachable', () => {
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   const manager=fs.readFileSync('src/image-manager.js','utf8');
   assert.doesNotMatch(css,/\.image-dropzone input \{ display: none; \}/);
   assert.match(css,/\.image-dropzone input \{[\s\S]*?clip-path: inset\(50%\)/);
@@ -224,7 +225,7 @@ test('status bar refreshes do not rewrite unchanged items', () => {
 
 test('all transient feedback surfaces in the one status bar', () => {
   const html=fs.readFileSync('src/index.html','utf8');
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   const renderer=fs.readFileSync('src/renderer.js','utf8');
   const manager=fs.readFileSync('src/image-manager.js','utf8');
   // The image panel's own status line is gone; it reports through the shared bar instead.
@@ -414,7 +415,7 @@ test('the login page opens only when the user asks for it', () => {
 
 test('after login the user is asked for a banner post and an optional image post', () => {
   const html=fs.readFileSync('src/index.html','utf8');
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   const renderer=fs.readFileSync('src/renderer.js','utf8');
   const main=fs.readFileSync('src/main.js','utf8');
   const preload=fs.readFileSync('src/preload.js','utf8');
@@ -510,7 +511,7 @@ test('the signed-in banner survives the reload NGA does after login', () => {
 
 test('a slot shows that it is working while a picture is being uploaded into it', () => {
   const renderer=fs.readFileSync('src/renderer.js','utf8');
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   assert.match(renderer,/function markSlotPending\(stableId, label\)/);
   const flow=renderer.match(/async function uploadLocalImagesIntoSlot\([\s\S]*?\n  \}/)[0];
   const start=flow.indexOf("markSlotPending(stableId,'\\u6b63\\u5728\\u4e0a\\u4f20\\u2026')");
@@ -549,7 +550,7 @@ test('user-facing text avoids developer jargon', () => {
   for (const jargon of ['冷却','卸载','暂存','原解析器','未同步','插槽已失效','ubbcode.bbsCode 不可用']) {
     assert.ok(!sources.includes(jargon),`user-facing text still says "${jargon}"`);
   }
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   // The picture panel needs its own tone so it reads as separate from the editor.
   assert.match(css,/\.embedded-image-manager \{ background:var\(--vscode-panel\); \}/);
   assert.ok(!/\.editor-pane,\.embedded-image-manager,\.resource-list/.test(css),'it must not share the editor tone');
@@ -570,7 +571,7 @@ test('an image post whose pid is 0 still counts as imported', () => {
 });
 
 test('controls do not inherit the margin from NGA\'s bundled stylesheet', () => {
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   // css_default.css sets an em-based margin on every control, which reopened the tab gaps and
   // padded out the toolbar rows. Spacing here comes from flex and grid gaps instead.
   const reset=css.match(/button,\s*\ninput,\s*\nselect,\s*\ntextarea \{[^}]*\}/);
@@ -581,7 +582,7 @@ test('controls do not inherit the margin from NGA\'s bundled stylesheet', () => 
 
 test('address entry lives in the setup dialog, not the panel headers', () => {
   const html=fs.readFileSync('src/index.html','utf8');
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   // The image sub-window title is only the label; the old address row is gone from both headers.
   const header=html.match(/<header class="image-panel-title">[\s\S]*?<\/header>/);
   assert.ok(header);
@@ -598,12 +599,12 @@ test('address entry lives in the setup dialog, not the panel headers', () => {
   assert.match(html,/id="postSetupBannerUrl"/);
   assert.match(html,/id="postSetupImageUrl"/);
   assert.doesNotMatch(css,/\.image-post-loader input/,'stale selector for the removed input');
-  assert.match(fs.readFileSync('src/chrome.css','utf8'),/\.embedded-image-manager \.image-panel-title \{ display:grid;/);
+  assert.match(fs.readFileSync('src/app.css','utf8'),/\.embedded-image-manager \.image-panel-title \{ display:grid;/);
   assert.doesNotMatch(css,/\.editor-actions input/,'banner header no longer styles an address input');
 });
 
 test('simple slots and image cards expose centred geometric delete buttons', () => {
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   const renderer=fs.readFileSync('src/renderer.js','utf8');
   const manager=fs.readFileSync('src/image-manager.js','utf8');
   const managerCss=fs.readFileSync('src/image-manager.css','utf8');
@@ -633,7 +634,7 @@ test('simple slots and image cards expose centred geometric delete buttons', () 
 });
 
 test('editor tabs form a flush strip with no gaps, rounding or leading space', () => {
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   const strip=css.match(/\.editor-tabs \{ display:flex;[^}]*\}/);
   assert.ok(strip);
   assert.match(strip[0],/gap:0/);
@@ -652,7 +653,7 @@ test('editor tabs form a flush strip with no gaps, rounding or leading space', (
 });
 
 test('banner identity and actions share one compact flat group', () => {
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   const shell=(css.match(/\.banner-cluster \{[^}]*\}/g)||[]).at(-1);
   assert.ok(shell,'the identity group must have a final surface rule');
   assert.match(shell,/border-radius:\s*var\(--ui-radius\)/);
@@ -712,7 +713,7 @@ test('clearing the image-post address unloads the current image post', () => {
 
 test('quick and advanced feature bars share a one-row search, type and sort layout', () => {
   const html=fs.readFileSync('src/index.html','utf8');
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   assert.match(html,/class="advanced-tree"/);
   assert.ok(html.indexOf('id="resourceTools"')<html.indexOf('id="resourceList"'),'feature bar must precede the tree');
   assert.ok(html.indexOf('id="simpleResourceTools"')<html.indexOf('id="simpleBlockList"'),'simple feature bar must precede the tree');
@@ -768,7 +769,7 @@ test('image cards drag from the preview and expose size-aware context actions', 
 });
 
 test('image pane is flush and the advanced feature bar uses a subtle divider', () => {
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   const toolbar=css.match(/\.main-toolbar \{[^}]*background:\s*var\(--color-toolbar-bg\);[^}]*\}/);
   assert.ok(toolbar);
   assert.doesNotMatch(toolbar[0],/border-bottom/);
@@ -815,7 +816,7 @@ test('startup checks authentication and initializes concurrently behind one gate
 
 test('editor and image manager use a persistent adaptive splitter', () => {
   const html=fs.readFileSync('src/index.html','utf8');
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   const renderer=fs.readFileSync('src/renderer.js','utf8');
   assert.match(html,/id="workbenchSeparator"[^>]*role="separator"[^>]*tabindex="0"/);
   assert.match(css,/"editor split images"/);
@@ -830,15 +831,15 @@ test('editor and image manager use a persistent adaptive splitter', () => {
 });
 
 test('image manager and title share a flat neutral panel treatment', () => {
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   const panel=(css.match(/\.embedded-image-manager \{[^}]*\}/g)||[]).at(-1);
-  assert.match(panel,/background:\s*var\(--surface-subtle\)/);
+  assert.match(panel,/background:\s*var\(--media-surface\)/);
   const title=(css.match(/\.embedded-image-manager \.image-panel-title \{[^}]*\}/g)||[]).at(-1);
-  assert.match(title,/background:var\(--surface-subtle\)/);
+  assert.match(title,/background:var\(--media-surface\)/);
   assert.match(title,/border-bottom:1px solid var\(--line-soft\)/);
   const label=(css.match(/\.image-panel-title \.panel-label \{[^}]*\}/g)||[]).at(-1);
   assert.match(label,/color:var\(--text-secondary\)/);
-  assert.match(css,/\.embedded-image-manager \.image-gallery \{ background:var\(--surface-subtle\); \}/);
+  assert.match(css,/\.embedded-image-manager \.image-gallery,\.embedded-image-manager \.image-manager-empty \{ background:var\(--media-surface\); \}/);
 });
 
 test('empty simple blocks require at least one disabled slot before muting', () => {
@@ -851,7 +852,7 @@ test('empty simple blocks require at least one disabled slot before muting', () 
 
 test('adjustable separators use a thick gray track and centred white dots', () => {
   const html=fs.readFileSync('src/index.html','utf8');
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   assert.equal((html.match(/class="separator-grip"/g)||[]).length,2);
   assert.equal((html.match(/class="separator-grip" aria-hidden="true"><\/span>/g)||[]).length,2);
   assert.match(css,/\.adjustable-separator \.separator-grip/);
@@ -880,8 +881,8 @@ test('quick advanced code title and the application menu share one workspace his
 });
 
 test('image title and advanced tools are compact and interactive', () => {
-  const css=fs.readFileSync('src/app.css','utf8');
-  const chrome=fs.readFileSync('src/chrome.css','utf8');
+  const css=readStyles();
+  const chrome=fs.readFileSync('src/app.css','utf8');
   const renderer=fs.readFileSync('src/renderer.js','utf8');
   const title=chrome.match(/\.embedded-image-manager \.image-panel-title \{[^}]*\}/)[0];
   assert.match(title,/height:34px/);
@@ -1024,7 +1025,7 @@ test('transparent sources are previewed from the original, not the JPEG variants
 });
 
 test('dark checkerboard keeps enough contrast to read as transparency', () => {
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   const pick=(block,name)=>block.match(new RegExp('--'+name+':\\s*#([0-9a-f]{6})','i'))[1];
   const lum=(hex)=>[0,2,4].map((i)=>parseInt(hex.slice(i,i+2),16));
   const spread=(block)=>{ const a=lum(pick(block,'checker-light')), b=lum(pick(block,'checker-dark'));
@@ -1038,7 +1039,7 @@ test('dark checkerboard keeps enough contrast to read as transparency', () => {
 });
 
 test('simple tree indents linearly and empty blocks are muted', () => {
-  const css=fs.readFileSync('src/app.css','utf8'), chrome=fs.readFileSync('src/chrome.css','utf8'), managerCss=fs.readFileSync('src/image-manager.css','utf8');
+  const css=readStyles(), chrome=fs.readFileSync('src/app.css','utf8'), managerCss=fs.readFileSync('src/image-manager.css','utf8');
   assert.match(css,/\.simple-tree-row \{[^}]*padding-left:calc\(var\(--depth,0\) \* var\(--tree-indent-size\)\)/);
   assert.match(css,/\.simple-block-list \{[^}]*font-size:12px/);
   assert.match(css,/\.simple-catalog-dir\.is-empty > \.simple-tree-row \.dir-name-static \{[^}]*color:var\(--color-icon-empty\)/);
@@ -1065,13 +1066,13 @@ test('simple tree indents linearly and empty blocks are muted', () => {
 });
 
 test('quick and advanced workspaces share a stable resource-tree width', () => {
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   assert.match(css,/\.advanced-workspace,\.simple-workspace \{[^}]*grid-template-columns:minmax\(220px,32%\) minmax\(300px,1fr\)/);
   assert.match(css,/@media \(max-width:720px\) \{[\s\S]*?\.advanced-workspace,\.simple-workspace \{[^}]*grid-template-columns:1fr/);
 });
 
 test('application surfaces share one corner radius while semantic circles stay round', () => {
-  const files=['src/app.css','src/chrome.css','src/image-manager.css'];
+  const files=['src/editor.css','src/app.css','src/image-manager.css'];
   const css=files.map((file)=>fs.readFileSync(file,'utf8')).join('\n');
   const main=fs.readFileSync('src/main.js','utf8');
   assert.match(css,/--ui-radius:\s*6px/);
@@ -1119,7 +1120,7 @@ test('batch upload accumulates one attachment token per file', () => {
 });
 
 test('empty resource panels still fill the available height', () => {
-  const css=fs.readFileSync('src/app.css','utf8'), html=fs.readFileSync('src/index.html','utf8');
+  const css=readStyles(), html=fs.readFileSync('src/index.html','utf8');
   // The title element is gone, so a leading auto row would strand the workspace at content
   // height (measured 140px of 476px) and leave the rest of the pane blank.
   assert.doesNotMatch(html,/resource-panel-title/);
@@ -1175,7 +1176,7 @@ test('re-importing an image post flushes staged lazy-saves first', () => {
 test('post imports publish terminal operation outcomes before idle cleanup', () => {
   const main=fs.readFileSync('src/main.js','utf8');
   const renderer=fs.readFileSync('src/renderer.js','utf8');
-  const chrome=fs.readFileSync('src/chrome.css','utf8');
+  const chrome=fs.readFileSync('src/app.css','utf8');
   for (const name of ['post:load', 'media:load-post']) {
     const start=main.indexOf(`ipcMain.handle('${name}'`);
     const end=main.indexOf(name === 'post:load' ? "ipcMain.handle('post:save'" : "ipcMain.handle('media:state'", start);
@@ -1419,7 +1420,7 @@ test('banner post subjects are local drafts and publish through the existing pos
 
 test('current toolbar, reply titles, and image header use the new explicit layout', () => {
   const html=fs.readFileSync('src/index.html','utf8');
-  const chrome=fs.readFileSync('src/chrome.css','utf8');
+  const chrome=fs.readFileSync('src/app.css','utf8');
   const renderer=fs.readFileSync('src/renderer.js','utf8');
   const manager=fs.readFileSync('src/image-manager.js','utf8');
   assert.match(html,/class="toolbar-actions"[\s\S]*id="changePost"[\s\S]*id="bannerSubjectDisplay"[\s\S]*id="bannerSubjectInput"[\s\S]*id="reimportPost"[\s\S]*id="savePost"[\s\S]*id="setTopicPin"/);
@@ -1441,7 +1442,7 @@ test('current toolbar, reply titles, and image header use the new explicit layou
 });
 
 test('preview uses an adaptive 25em default height before manual resizing', () => {
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   const adaptiveRows='min\\(25em,calc\\(100vh - 249px\\)\\) 5px minmax\\(220px,1fr\\) 24px';
   assert.match(css,new RegExp('/\\* Final shell layout:[^\\n]*\\*/[\\s\\S]*?\\.app-shell \\{ grid-template-rows:'+adaptiveRows+'; \\}'));
   assert.match(css,new RegExp('@media \\(max-width:1000px\\) \\{ \\.app-shell \\{ grid-template-rows:'+adaptiveRows+'; \\} \\}'));
@@ -1465,7 +1466,7 @@ test('topic pin settings are topic-only and use semantic IPC values', () => {
 
 test('post setup and topic pin dialogs use consistent primary and cancel actions', () => {
   const html=fs.readFileSync('src/index.html','utf8');
-  const chrome=fs.readFileSync('src/chrome.css','utf8');
+  const chrome=fs.readFileSync('src/app.css','utf8');
   assert.match(html,/id="postSetupSubmit" class="dialog-primary"[\s\S]*id="postSetupCancel" class="dialog-secondary"/);
   assert.match(html,/id="topicPinSubmit" class="dialog-primary"[\s\S]*id="topicPinCancel" class="dialog-secondary"/);
   assert.match(chrome,/\.post-setup-card h1 \{ text-align:left; \}/);
@@ -1474,14 +1475,14 @@ test('post setup and topic pin dialogs use consistent primary and cancel actions
 });
 
 test('advanced resource headers stay on the inspector surface', () => {
-  const chrome=fs.readFileSync('src/chrome.css','utf8');
+  const chrome=fs.readFileSync('src/app.css','utf8');
   assert.match(chrome,/\.resource-inspector \.resource-detail\.catalog-resource \{[^}]*background:transparent/);
   assert.match(chrome,/\.resource-inspector \.resource-detail-header \{ background:transparent; \}/);
   assert.match(chrome,/\.resource-inspector \.resource-detail-body \{[^}]*background:var\(--surface-subtle\)/);
 });
 
 test('floor popup fits the image manager and application tooltips cover ordinary controls', () => {
-  const chrome=fs.readFileSync('src/chrome.css','utf8');
+  const chrome=fs.readFileSync('src/app.css','utf8');
   const renderer=fs.readFileSync('src/renderer.js','utf8');
   assert.match(chrome,/\.embedded-image-manager \{[^}]*container-type:inline-size/);
   assert.match(chrome,/\.embedded-image-manager \.media-floor-popup \{ width:min\(330px,calc\(100cqw - 10px\),calc\(100vw - 16px\)\); \}/);
@@ -1493,7 +1494,7 @@ test('floor popup fits the image manager and application tooltips cover ordinary
 });
 
 test('empty resource tips are explicit and toolbar tips use vertical placement', () => {
-  const chrome=fs.readFileSync('src/chrome.css','utf8');
+  const chrome=fs.readFileSync('src/app.css','utf8');
   const renderer=fs.readFileSync('src/renderer.js','utf8');
   assert.match(renderer,/value:empty\?'\(空\)':String\(value\),empty/);
   assert.match(renderer,/data-tooltip-empty=/);
@@ -1517,7 +1518,7 @@ test('image subjects save immediately and synchronize with banner subject drafts
   const main=fs.readFileSync('src/main.js','utf8');
   const renderer=fs.readFileSync('src/renderer.js','utf8');
   const manager=fs.readFileSync('src/image-manager.js','utf8');
-  const chrome=fs.readFileSync('src/chrome.css','utf8');
+  const chrome=fs.readFileSync('src/app.css','utf8');
   assert.match(preload,/saveMediaSubject: \(subject\) => ipcRenderer\.invoke\('media:subject', subject\)/);
   assert.match(main,/ipcMain\.handle\('media:subject'/);
   const save=main.slice(main.indexOf('async function saveMediaSubject(subject, signal)'),main.indexOf('async function saveMediaSubjectTransaction'));
@@ -1560,7 +1561,7 @@ test('post terminology uses 帖 while preserving the clipboard word 粘贴', () 
 test('status error count opens an accessible detail list with source navigation', () => {
   const html=fs.readFileSync('src/index.html','utf8');
   const renderer=fs.readFileSync('src/renderer.js','utf8');
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   assert.match(html,/id="errorStatus"[^>]*aria-expanded="false"[^>]*aria-controls="errorDetailsPopover"/);
   assert.match(html,/id="errorDetailsPopover"[^>]*role="dialog"/);
   assert.match(html,/id="errorDetailsList"[^>]*role="list"/);
@@ -1573,9 +1574,9 @@ test('status error count opens an accessible detail list with source navigation'
 });
 
 test('application controls use a thin keyboard ring and suppress pointer-only outlines', () => {
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   const imageCss=fs.readFileSync('src/image-manager.css','utf8');
-  const chrome=fs.readFileSync('src/chrome.css','utf8');
+  const chrome=fs.readFileSync('src/app.css','utf8');
   assert.match(css,/:focus:not\(:focus-visible\)[\s\S]*?outline:none!important;[\s\S]*?box-shadow:none!important;/);
   assert.match(css,/:focus-visible[\s\S]*?outline:1px solid var\(--accent-main\)!important;[\s\S]*?outline-offset:1px;[\s\S]*?box-shadow:none!important;/);
   assert.match(css,/:not\(\.preview-pane \*\)/);
@@ -1586,7 +1587,7 @@ test('application controls use a thin keyboard ring and suppress pointer-only ou
 });
 
 test('final chrome aligns status, floor controls, dropzone, and media surfaces', () => {
-  const chrome=fs.readFileSync('src/chrome.css','utf8');
+  const chrome=fs.readFileSync('src/app.css','utf8');
   const renderer=fs.readFileSync('src/renderer.js','utf8');
   const subject=chrome.match(/\.banner-subject-display \{[^}]*\}/)[0];
   const subjectHover=chrome.match(/\.banner-subject-display:hover:not\(:disabled\) \{[^}]*\}/)[0];
@@ -1621,7 +1622,7 @@ test('live preview commits only a settled, generation-owned NGA parse', () => {
 });
 
 test('Monaco find close stays above action tips', () => {
-  const css=fs.readFileSync('src/app.css','utf8');
+  const css=readStyles();
   assert.match(css,/#source \.monaco-editor \.find-widget \{ z-index:2600; \}/);
 });
 

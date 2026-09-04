@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
 const renderer = fs.readFileSync('src/renderer.js', 'utf8');
-const css = fs.readFileSync('src/app.css', 'utf8');
+const css = fs.readFileSync('src/editor.css', 'utf8') + fs.readFileSync('src/app.css', 'utf8');
 
 function colorFieldTemplate() {
   const match = renderer.match(/function renderColorField\([\s\S]*?\n  \}/);
