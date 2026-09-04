@@ -12,7 +12,7 @@ const releaseClean = fs.readFileSync('scripts/release-clean.js', 'utf8');
 
 test('release metadata uses the formal product name and version', () => {
   assert.equal(pkg.productName, 'NGA Banner Editor');
-  assert.equal(pkg.version, '1.0.0');
+  assert.equal(pkg.version, '1.1.0');
   assert.equal(pkg.devDependencies.electron, '43.0.0');
   assert.match(main, /const APP_NAME = 'NGA Banner Editor'/);
   assert.match(main, /const APP_ID = 'com\.ngabannereditor\.app'/);
@@ -47,6 +47,16 @@ test('packaging includes only runtime sources and preview dependencies', () => {
   assert.match(pkg.scripts['release:win'], /--win --x64 && npm run release:clean/);
   assert.match(pkg.scripts['release:all'], /release:clean && npm run release:checksums/);
   assert.match(releaseClean, /'builder-effective-config\.yaml'/);
+});
+
+test('packaging exposes a host-fast path and a reusable Electron runtime cache', () => {
+  assert.match(pkg.scripts['package:quick'], /package-electron\.js quick/);
+  assert.match(pkg.scripts['release:prepare-electron'], /prepare-electron-cache\.js/);
+  assert.match(pkg.scripts['release:cached'], /package-electron\.js cached-release/);
+  assert.ok(pkg.devDependencies['@electron/get']);
+  const helper = fs.readFileSync('scripts/prepare-electron-cache.js', 'utf8');
+  assert.match(helper, /electron-v\$\{version\}-\$\{target\.platform\}-\$\{target\.arch\}\.zip/);
+  assert.match(helper, /darwin[\s\S]*arm64[\s\S]*darwin[\s\S]*x64[\s\S]*win32[\s\S]*x64/);
 });
 
 test('image manager setup uses the complete user-facing term', () => {

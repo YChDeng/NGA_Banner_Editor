@@ -22,6 +22,7 @@
   const subjectText = document.getElementById('imageSubjectText');
   const subjectInput = document.getElementById('imageSubjectInput');
   const changeButton = document.getElementById('imageManagerChange');
+  const openExternalButton = document.getElementById('openImageExternal');
   const refreshButton = document.getElementById('imageManagerRefresh');
   let state = { images: [], attachments: [] };
   let floorState = { floors: [], loading: false, complete: true, failedPages: [] };
@@ -63,6 +64,7 @@
     if (floorTrigger) floorTrigger.disabled = !hasImagePost() || operationBusy || waiting;
     if (floorAdd) floorAdd.disabled = !hasImagePost() || operationBusy || waiting;
     if (changeButton) changeButton.disabled = operationBusy || waiting;
+    if (openExternalButton) openExternalButton.disabled = !hasImagePost() || operationBusy;
     if (refreshButton) refreshButton.disabled = !hasImagePost() || operationBusy || waiting;
     if (subjectDisplay) {
       subjectDisplay.disabled = !hasImagePost() || operationBusy || waiting || Boolean(subjectSavePromise);
@@ -430,8 +432,10 @@
       applyMediaState(nextState);
       setStatus('已打开图片资源帖：' + (result.context.subject || '未命名主题'));
       void loadFloors();
+      return { ok: true, context: result.context };
     } catch (error) {
       if (requestVersion === loadRequestVersion) setStatus(error.message, true);
+      return { ok: false, error: error.message || '无法打开图片资源帖' };
     }
   }
   // Shared upload core. Rejects instead of reporting, so callers outside this panel (such as a
@@ -511,6 +515,7 @@
   });
   loadButton?.addEventListener('click', () => loadPost());
   changeButton?.addEventListener('click', async () => { if (await ensureSubjectSaved()) window.dispatchEvent(new CustomEvent('nga:open-post-setup')); });
+  openExternalButton?.addEventListener('click', () => { if (state.context?.originalUrl) void api.openExternal(state.context.originalUrl); });
   refreshButton?.addEventListener('click', () => {
     if (!operationBusy && Date.now() >= cooldownUntil && hasImagePost()) void loadPost(postUrl.value.trim());
   });
@@ -520,7 +525,11 @@
   emptySetupButton?.addEventListener('click', () => {
     window.dispatchEvent(new CustomEvent('nga:open-post-setup'));
   });
-  window.addEventListener('nga:default-media-post', (event) => { const url = String(event.detail?.postUrl || '').trim(); if (url) loadPost(url); });
+  window.addEventListener('nga:default-media-post', async (event) => {
+    const url = String(event.detail?.postUrl || '').trim();
+    const result = url ? await loadPost(url) : { ok: false, error: '图片资源帖地址为空' };
+    if (typeof event.detail?.resolve === 'function') event.detail.resolve(result);
+  });
   api.onMediaFloors(applyFloorState);
   function closeFloorPopup() { if (!floorPopup || floorPopup.hidden) return; floorPopup.hidden = true; floorTrigger.setAttribute('aria-expanded', 'false'); }
   floorTrigger?.addEventListener('click', async () => {

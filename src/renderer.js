@@ -4,9 +4,12 @@ import {catalogFingerprints,cacheResourceCounts} from './catalog-helpers.js';
 import {measurePerf} from './performance.js';
 import {buildBannerModel, SYSTEM_UNCATEGORIZED_KEY} from './banner-model.js';
 import {deriveResourceBindings, projectResourcePresentation} from './banner-model-view.js';
+import defaultSavedPosts from './default-saved-posts.json';
 import {
   createIcons,
   ArrowUpToLine,
+  Download,
+  ExternalLink,
   FilePenLine,
   FolderOpen,
   Image as ImageIcon,
@@ -15,6 +18,7 @@ import {
   RefreshCw,
   Send,
   Settings2,
+  Trash2,
   Type
 } from 'lucide';
 ;(function () {
@@ -23,9 +27,14 @@ import {
   const ATTACH_BASE = 'nga-img://img.nga.cn/attachments';
   const NGA_ATTACH_ORIGIN_RE = /^(?:https?|nga-img):\/\/(?:img\d*\.ngacn\.cc|imgs?\d*\.nga\.cn|ngaimg\.178\.com|img\d*\.nga\.178\.com|img\.nga\.donews\.com|img\.nga\.bnbsky\.com|user-file\.nga\.178\.com)\/(?:attachments\/)?/i;
   const SORT_STORAGE_KEY = 'resourceSortMode';
+  const SIMPLE_SORT_STORAGE_KEY = 'simpleResourceSortMode';
+  const SAVED_POSTS_STORAGE_KEY = 'savedPostsV1';
+  const LAST_WORKSPACE_STORAGE_KEY = 'lastWorkspaceV1';
   const SORT_MODES = new Set(['default', 'name-asc', 'name-desc']);
   const APP_ICONS = {
     ArrowUpToLine,
+    Download,
+    ExternalLink,
     FilePenLine,
     FolderOpen,
     Image: ImageIcon,
@@ -34,6 +43,7 @@ import {
     RefreshCw,
     Send,
     Settings2,
+    Trash2,
     Type
   };
 
@@ -61,6 +71,8 @@ import {
   const postUrlInput = document.getElementById('postUrl');
   const loadPostButton = document.getElementById('loadPost');
   const savePostButton = document.getElementById('savePost');
+  const exportPostButton = document.getElementById('exportPost');
+  const openBannerExternalButton = document.getElementById('openBannerExternal');
   const savePostLabel = document.getElementById('savePostLabel');
   const reimportPostButton = document.getElementById('reimportPost');
   const setTopicPinButton = document.getElementById('setTopicPin');
@@ -80,6 +92,9 @@ import {
   const simpleInspector = document.getElementById('simpleInspector');
   const resourceList = document.getElementById('resourceList');
   const resourceSort = document.getElementById('resourceSort');
+  const simpleResourceSort = document.getElementById('simpleResourceSort');
+  const simpleResourceSearch = document.getElementById('simpleResourceSearch');
+  const simpleResourceTypeFilter = document.getElementById('simpleResourceTypeFilter');
   const resourceSearch = document.getElementById('resourceSearch');
   const resourceTypeFilter = document.getElementById('resourceTypeFilter');
   const resourceInspector = document.getElementById('resourceInspector');
@@ -102,6 +117,16 @@ import {
   const postSetupImageStatus = document.getElementById('postSetupImageStatus');
   const postSetupSubmit = document.getElementById('postSetupSubmit');
   const postSetupCancel = document.getElementById('postSetupCancel');
+  const savedPostsList = document.getElementById('savedPostsList');
+  const savedPostAdd = document.getElementById('savedPostAdd');
+  const savedPostDialog = document.getElementById('savedPostDialog');
+  const savedPostForm = document.getElementById('savedPostForm');
+  const savedPostDialogTitle = document.getElementById('savedPostDialogTitle');
+  const savedPostTitle = document.getElementById('savedPostTitle');
+  const savedPostBannerUrl = document.getElementById('savedPostBannerUrl');
+  const savedPostImageUrl = document.getElementById('savedPostImageUrl');
+  const savedPostError = document.getElementById('savedPostError');
+  const savedPostCancel = document.getElementById('savedPostCancel');
   const topicPinDialog = document.getElementById('topicPinDialog');
   const topicPinForm = document.getElementById('topicPinForm');
   const topicPinSubmit = document.getElementById('topicPinSubmit');
@@ -140,6 +165,7 @@ import {
   let publishing = false;
   let pinning = false;
   let resourceSortMode = readSortMode();
+  let simpleResourceSortMode = readSimpleSortMode();
   const directoryOpenState = new Map();
   const simpleDirectoryOpenState = new Map();
   let catalogTimer = 0;
@@ -149,6 +175,8 @@ import {
   let selectedSimpleBlockId = '';
   let resourceQuery = '';
   let resourceType = 'all';
+  let simpleResourceQuery = '';
+  let simpleResourceType = 'all';
   let suppressScheduledChange = false;
   let catalogFingerprintsCurrent = null;
   let previewFingerprint = '';
@@ -159,6 +187,10 @@ import {
   let runtimeError = '';
   let appliedDefaultMediaPostUrl = '';
   let autoFilledImageUrl = '';
+  let savedPosts = readSavedPosts();
+  let editingSavedPostId = '';
+  let authRestoreGeneration = 0;
+  let authRestoreInProgress = false;
   const POST_SETUP_INSPECT_DELAY_MS = 500;
   const postSetupInspectTimers = { banner: 0, image: 0 };
   const postSetupChecks = {
@@ -507,7 +539,120 @@ import {
   }
 
   function lockWorkspace() {
-    appShell.inert = !authenticated || !postSetupGate.hidden || !topicPinDialog.hidden;
+    appShell.inert = !authenticated || !postSetupGate.hidden || !topicPinDialog.hidden || !savedPostDialog.hidden;
+    postSetupGate.inert = !savedPostDialog.hidden;
+  }
+
+  function savedPostId(index) {
+    return 'saved-' + Date.now().toString(36) + '-' + index + '-' + Math.random().toString(36).slice(2, 8);
+  }
+
+  function normalizeSavedPost(item, index) {
+    if (!item || typeof item !== 'object') return null;
+    const title = String(item.title || '').trim().slice(0, 40);
+    const bannerUrl = String(item.bannerUrl || '').trim();
+    const imageUrl = String(item.imageUrl || '').trim();
+    if (!title || !bannerUrl) return null;
+    return { id: String(item.id || savedPostId(index)), title, bannerUrl, imageUrl };
+  }
+
+  function readSavedPosts() {
+    const stored = localStorage.getItem(SAVED_POSTS_STORAGE_KEY);
+    if (stored === null) {
+      const seeded = defaultSavedPosts.map(normalizeSavedPost).filter(Boolean);
+      localStorage.setItem(SAVED_POSTS_STORAGE_KEY, JSON.stringify({ version: 1, items: seeded }));
+      return seeded;
+    }
+    try {
+      const parsed = JSON.parse(stored);
+      return (Array.isArray(parsed?.items) ? parsed.items : []).map(normalizeSavedPost).filter(Boolean);
+    } catch { return []; }
+  }
+
+  function writeSavedPosts() {
+    localStorage.setItem(SAVED_POSTS_STORAGE_KEY, JSON.stringify({ version: 1, items: savedPosts }));
+  }
+
+  function renderSavedPosts() {
+    savedPostsList.innerHTML = savedPosts.map((item) => '<div class="saved-post-item" draggable="true" data-saved-post-id="' + escapeHtml(item.id) + '"><button class="saved-post-select" type="button" title="填入 ' + escapeHtml(item.title) + '">' + escapeHtml(item.title) + '</button><button class="saved-post-edit" type="button" title="编辑" aria-label="编辑 ' + escapeHtml(item.title) + '"><i data-lucide="file-pen-line" aria-hidden="true"></i></button><button class="saved-post-delete" type="button" title="删除" aria-label="删除 ' + escapeHtml(item.title) + '"><i data-lucide="trash-2" aria-hidden="true"></i></button></div>').join('');
+    hydrateIcons(savedPostsList);
+  }
+
+  function selectSavedPost(item) {
+    postSetupBannerUrl.value = item.bannerUrl;
+    postSetupImageUrl.value = item.imageUrl;
+    autoFilledImageUrl = item.imageUrl;
+    for (const which of ['banner', 'image']) {
+      postSetupChecks[which].generation += 1;
+      postSetupChecks[which].url = '';
+      postSetupChecks[which].ok = false;
+      postSetupChecks[which].failed = false;
+      setPostSetupFieldStatus(which, '', '');
+    }
+    updatePostSetupSubmitState();
+    void inspectPostSetupUrl('banner', { applyDefault: !item.imageUrl });
+    if (item.imageUrl) void inspectPostSetupUrl('image');
+  }
+
+  function showSavedPostDialog(item) {
+    editingSavedPostId = item?.id || '';
+    savedPostDialogTitle.textContent = item ? '编辑常用帖子' : '保存常用帖子';
+    savedPostTitle.value = item?.title || '';
+    savedPostBannerUrl.value = item?.bannerUrl || postSetupFieldUrl('banner');
+    savedPostImageUrl.value = item?.imageUrl || postSetupFieldUrl('image');
+    delete savedPostImageUrl.dataset.userEdited;
+    savedPostError.hidden = true;
+    savedPostDialog.hidden = false;
+    lockWorkspace();
+    requestAnimationFrame(() => { savedPostTitle.focus(); savedPostTitle.select(); });
+  }
+
+  function closeSavedPostDialog() {
+    savedPostDialog.hidden = true;
+    editingSavedPostId = '';
+    lockWorkspace();
+    savedPostAdd.focus();
+  }
+
+  async function submitSavedPost(event) {
+    event.preventDefault();
+    const title = savedPostTitle.value.trim();
+    const bannerUrl = savedPostBannerUrl.value.trim();
+    const imageUrl = savedPostImageUrl.value.trim();
+    const duplicate = savedPosts.find((item) => item.id !== editingSavedPostId && item.title.localeCompare(title, 'zh-Hans-CN', { sensitivity: 'base' }) === 0);
+    const fail = (message, input) => { savedPostError.textContent = message; savedPostError.className = 'post-setup-status is-error'; savedPostError.hidden = false; input?.focus(); };
+    if (!title) return fail('请填写标题。', savedPostTitle);
+    if (!bannerUrl) return fail('请填写版头帖地址。', savedPostBannerUrl);
+    if (duplicate) return fail('已经存在同名的常用帖子。', savedPostTitle);
+    savedPostError.textContent = '正在检查帖子地址…';
+    savedPostError.className = 'post-setup-status is-busy';
+    savedPostError.hidden = false;
+    try {
+      const banner = await window.bbcodePreview.inspectPost(bannerUrl);
+      if (imageUrl) await window.bbcodePreview.inspectImagePost(imageUrl);
+      else if (!savedPostImageUrl.dataset.userEdited) {
+        const defaultUrl = String(buildBannerModel(banner.content || '').defaultMediaPostUrl || '').trim();
+        if (defaultUrl) savedPostImageUrl.value = defaultUrl;
+      }
+    } catch (error) { return fail(error.message || '无法打开这个帖子，请检查地址和权限。'); }
+    const next = { id: editingSavedPostId || savedPostId(savedPosts.length), title, bannerUrl, imageUrl: savedPostImageUrl.value.trim() };
+    const index = savedPosts.findIndex((item) => item.id === editingSavedPostId);
+    if (index >= 0) savedPosts.splice(index, 1, next); else savedPosts.push(next);
+    writeSavedPosts();
+    renderSavedPosts();
+    closeSavedPostDialog();
+  }
+
+  function readLastWorkspace() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(LAST_WORKSPACE_STORAGE_KEY) || 'null');
+      return parsed && parsed.version === 1 ? { bannerUrl: String(parsed.bannerUrl || ''), imageUrl: String(parsed.imageUrl || '') } : { bannerUrl: '', imageUrl: '' };
+    } catch { return { bannerUrl: '', imageUrl: '' }; }
+  }
+
+  function updateLastWorkspace(changes) {
+    const next = { version: 1, ...readLastWorkspace(), ...changes };
+    localStorage.setItem(LAST_WORKSPACE_STORAGE_KEY, JSON.stringify(next));
   }
 
   function closeTopicPinDialog() {
@@ -647,8 +792,8 @@ import {
     lockWorkspace();
     resetPostSetupForm();
     updatePostSetupMode();
-    const bannerUrl = currentPostContext?.originalUrl || '';
-    const imageUrl = currentMediaContext?.originalUrl || '';
+    const bannerUrl = currentPostContext?.requestedUrl || currentPostContext?.originalUrl || '';
+    const imageUrl = currentMediaContext?.requestedUrl || currentMediaContext?.originalUrl || '';
     if (bannerUrl) {
       postSetupBannerUrl.value = bannerUrl;
       postSetupChecks.banner.url = bannerUrl;
@@ -712,7 +857,7 @@ import {
     setPostSetupFieldStatus(which, 'busy', options.filledFromBanner ? '已按版头帖填入，正在检查这个帖子…' : '正在检查这个帖子…');
     updatePostSetupSubmitState();
     try {
-      const result = await window.bbcodePreview.inspectPost(url);
+      const result = await (which === 'image' ? window.bbcodePreview.inspectImagePost(url) : window.bbcodePreview.inspectPost(url));
       if (gen !== postSetupChecks[which].generation) return;
       postSetupChecks[which].ok = true;
       postSetupChecks[which].failed = false;
@@ -754,13 +899,59 @@ import {
     }, POST_SETUP_INSPECT_DELAY_MS);
   }
 
+  function requestMediaPostLoad(postUrl) {
+    return new Promise((resolve) => {
+      window.dispatchEvent(new CustomEvent('nga:default-media-post', { detail: { postUrl, resolve } }));
+    });
+  }
+
+  function showPostSetupWithAddresses(workspace) {
+    postSetupGate.hidden = false;
+    resetPostSetupForm();
+    updatePostSetupMode();
+    postSetupBannerUrl.value = workspace.bannerUrl || '';
+    postSetupImageUrl.value = workspace.imageUrl || '';
+    postSetupCancel.hidden = false;
+    updatePostSetupSubmitState();
+    lockWorkspace();
+  }
+
+  async function restoreLastWorkspace() {
+    const generation = ++authRestoreGeneration;
+    const workspace = readLastWorkspace();
+    if (!workspace.bannerUrl) { authRestoreInProgress = false; showPostSetupIfNeeded(); return; }
+    authRestoreInProgress = true;
+    postSetupGate.hidden = true;
+    lockWorkspace();
+    setStatus('正在恢复上次编辑的帖子…');
+    showOperationNotice({ busy: true, phase: 'restore-workspace', message: '正在恢复上次编辑的帖子…' });
+    try {
+      await importBannerPost(workspace.bannerUrl);
+    } catch (error) {
+      if (generation !== authRestoreGeneration || !authenticated) return;
+      setStatus('恢复版头帖失败：' + (error.message || '请检查地址后重试'), true);
+      authRestoreInProgress = false;
+      showPostSetupWithAddresses(workspace);
+      return;
+    }
+    if (generation !== authRestoreGeneration || !authenticated) return;
+    if (workspace.imageUrl) {
+      const result = await requestMediaPostLoad(workspace.imageUrl);
+      if (!result?.ok) setStatus('恢复图片资源帖失败：' + (result?.error || '请稍后重试'), true);
+    }
+    authRestoreInProgress = false;
+  }
+
   function setAuthenticated(next, reason = '') {
     const signedOut = authenticated && !next;
+    const becameAuthenticated = !authenticated && next;
     authenticated = Boolean(next);
     loginGate.hidden = authenticated;
     // Signing out invalidates the loaded posts in the main process, so the bar must stop naming
     // posts the app can no longer touch.
     if (signedOut) {
+      authRestoreGeneration += 1;
+      authRestoreInProgress = false;
       currentPostContext = null;
       publishedContent = '';
       publishedSubject = '';
@@ -768,7 +959,8 @@ import {
       resetWorkspaceHistory();
       window.dispatchEvent(new CustomEvent('nga:media-reset'));
     }
-    if (authenticated) showPostSetupIfNeeded();
+    if (authenticated && becameAuthenticated) void restoreLastWorkspace();
+    else if (authenticated && !authRestoreInProgress) showPostSetupIfNeeded();
     else hidePostSetup();
     lockWorkspace();
     updateStatusbar();
@@ -842,7 +1034,11 @@ import {
     updateResourceList('');
     window.bbcodePreview.onAuthState((state) => setAuthenticated(state?.loggedIn, state?.loggedIn ? '登录成功，可以开始编辑' : '请先登录 NGA'));
     window.bbcodePreview.onLoginSuccess(() => setAuthenticated(true, '登录成功，可以关闭登录窗口'));
-    window.addEventListener('nga:media-post-state', (event) => { currentMediaContext = mediaContextWithBannerSubject(event.detail?.context || null); updateStatusbar(); });
+    window.addEventListener('nga:media-post-state', (event) => {
+      currentMediaContext = mediaContextWithBannerSubject(event.detail?.context || null);
+      if (currentMediaContext) updateLastWorkspace({ imageUrl: currentMediaContext.requestedUrl || currentMediaContext.originalUrl || '' });
+      updateStatusbar();
+    });
     window.addEventListener('nga:media-subject-saved', (event) => {
       const context = loadedPost(event.detail?.context);
       if (!context || !currentPostContext || Number(context.tid) !== Number(currentPostContext.tid)) return;
@@ -870,6 +1066,8 @@ import {
     mainPostStatus.addEventListener('click', openPostSetup);
     mediaPostStatus.addEventListener('click', openPostSetup);
     changePostButton.addEventListener('click', openPostSetup);
+    exportPostButton.addEventListener('click', exportCurrentPost);
+    openBannerExternalButton.addEventListener('click', () => { if (currentPostContext?.originalUrl) void window.bbcodePreview.openExternal(currentPostContext.originalUrl); });
     bannerSubjectDisplay.addEventListener('click', beginBannerSubjectEdit);
     bannerSubjectInput.addEventListener('input', () => {
       bannerSubjectInput.removeAttribute('aria-invalid');
@@ -891,6 +1089,42 @@ import {
     postSetupImageUrl.addEventListener('input', () => schedulePostSetupInspect('image'));
     postSetupBannerUrl.addEventListener('blur', () => inspectPostSetupUrl('banner', { applyDefault: true }));
     postSetupImageUrl.addEventListener('blur', () => inspectPostSetupUrl('image'));
+    savedPostAdd.addEventListener('click', () => showSavedPostDialog());
+    savedPostCancel.addEventListener('click', closeSavedPostDialog);
+    savedPostDialog.addEventListener('pointerdown', (event) => { if (event.target === savedPostDialog) closeSavedPostDialog(); });
+    savedPostForm.addEventListener('submit', submitSavedPost);
+    savedPostImageUrl.addEventListener('input', () => { savedPostImageUrl.dataset.userEdited = 'true'; });
+    savedPostBannerUrl.addEventListener('blur', async () => {
+      if (!savedPostBannerUrl.value.trim() || savedPostImageUrl.dataset.userEdited) return;
+      try {
+        const inspected = await window.bbcodePreview.inspectPost(savedPostBannerUrl.value.trim());
+        const defaultUrl = String(buildBannerModel(inspected.content || '').defaultMediaPostUrl || '').trim();
+        if (defaultUrl && !savedPostImageUrl.dataset.userEdited) savedPostImageUrl.value = defaultUrl;
+      } catch {}
+    });
+    savedPostsList.addEventListener('click', (event) => {
+      const row = event.target.closest('[data-saved-post-id]');
+      if (!row) return;
+      const item = savedPosts.find((candidate) => candidate.id === row.dataset.savedPostId);
+      if (!item) return;
+      if (event.target.closest('.saved-post-delete')) {
+        if (!confirm('确定删除常用帖子“' + item.title + '”吗？')) return;
+        savedPosts = savedPosts.filter((candidate) => candidate.id !== item.id); writeSavedPosts(); renderSavedPosts();
+      } else if (event.target.closest('.saved-post-edit')) showSavedPostDialog(item);
+      else selectSavedPost(item);
+    });
+    let draggedSavedPostId = '';
+    savedPostsList.addEventListener('dragstart', (event) => { draggedSavedPostId = event.target.closest('[data-saved-post-id]')?.dataset.savedPostId || ''; });
+    savedPostsList.addEventListener('dragover', (event) => { if (draggedSavedPostId && event.target.closest('[data-saved-post-id]')) event.preventDefault(); });
+    savedPostsList.addEventListener('drop', (event) => {
+      const targetId = event.target.closest('[data-saved-post-id]')?.dataset.savedPostId;
+      if (!draggedSavedPostId || !targetId || draggedSavedPostId === targetId) return;
+      event.preventDefault();
+      const from = savedPosts.findIndex((item) => item.id === draggedSavedPostId), to = savedPosts.findIndex((item) => item.id === targetId);
+      if (from < 0 || to < 0) return;
+      const [moved] = savedPosts.splice(from, 1); savedPosts.splice(to, 0, moved); writeSavedPosts(); renderSavedPosts();
+    });
+    renderSavedPosts();
     errorStatus.addEventListener('click', toggleErrorDetails);
     errorDetailsClose.addEventListener('click', () => closeErrorDetails(true));
     errorDetailsList.addEventListener('click', (event) => {
@@ -909,11 +1143,13 @@ import {
     });
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && !errorDetailsPopover.hidden) { event.preventDefault(); closeErrorDetails(true); }
+      else if (event.key === 'Escape' && !savedPostDialog.hidden) { event.preventDefault(); closeSavedPostDialog(); }
       else if (event.key === 'Escape' && !topicPinDialog.hidden && !pinning) { event.preventDefault(); closeTopicPinDialog(); }
     });
     window.bbcodePreview.onMenuAction((action) => {
       if (action === 'setup-posts') openPostSetup();
       else if (action === 'publish') savePostButton.click();
+      else if (action === 'export-post') exportPostButton.click();
       else if (action === 'reimport') reimportPostButton.click();
       else if (action === 'reload-media') window.dispatchEvent(new CustomEvent('nga:refresh-media-post'));
       else if (action === 'set-topic-pin') setTopicPinButton.click();
@@ -931,7 +1167,7 @@ import {
       if (window.__NGA_APP_READY) return;
       finishAuthChecking();
       setAuthenticated(initialAuth.loggedIn);
-      if (initialAuth.loggedIn) setStatus('准备就绪');
+      if (initialAuth.loggedIn && !authRestoreInProgress) setStatus('准备就绪');
       window.__NGA_APP_READY = true;
     };
   }
@@ -993,6 +1229,8 @@ import {
     const unpublished = hasUnpublishedEdits();
     savePostButton.disabled = publishing || !currentPostContext || !unpublished;
     reimportPostButton.disabled = publishing || !currentPostContext;
+    exportPostButton.disabled = !currentPostContext;
+    openBannerExternalButton.disabled = !currentPostContext?.originalUrl;
     setTopicPinButton.disabled = publishing || pinning || !isTopicPost(currentPostContext);
     setTopicPinButton.title = currentPostContext && !isTopicPost(currentPostContext) ? '回复帖不能设置置顶' : '设置置顶';
     unpublishedStatus.textContent = '待发布修改：' + (unpublished ? '有' : '无');
@@ -1024,6 +1262,7 @@ import {
     resetWorkspaceHistory();
     renderImmediately();
     window.dispatchEvent(new CustomEvent('nga:media-reset'));
+    updateLastWorkspace({ bannerUrl: '', imageUrl: '' });
     setStatus('已关闭帖子');
   }
 
@@ -1031,6 +1270,7 @@ import {
     setStatus('正在打开帖子…');
     const result = await window.bbcodePreview.loadPost(postUrl);
     currentPostContext = result.context;
+    updateLastWorkspace({ bannerUrl: String(postUrl || currentPostContext.requestedUrl || currentPostContext.originalUrl || '') });
     publishedContent = currentPostContext.content || '';
     publishedSubject = String(currentPostContext.subject || '');
     window.dispatchEvent(new CustomEvent('nga:banner-subject-saved', { detail: { context: { tid: currentPostContext.tid, pid: currentPostContext.pid, subject: currentPostContext.subject, threadSubject: currentPostContext.threadSubject } } }));
@@ -1042,6 +1282,14 @@ import {
     showOperationNotice({ outcome: 'success', phase: 'load-banner', message: openedMessage });
     renderImmediately();
     return result;
+  }
+
+  async function exportCurrentPost() {
+    if (!currentPostContext) return;
+    try {
+      const result = await window.bbcodePreview.exportPost({ content: getSourceText(), subject: currentPostContext.subject, tid: currentPostContext.tid, pid: currentPostContext.pid });
+      if (result?.exported) setStatus('帖子代码已导出');
+    } catch (error) { setStatus('导出失败：' + (error.message || '无法写入文件'), true); }
   }
 
   async function loadPostFromUrl() {
@@ -1100,18 +1348,19 @@ import {
       const imageInput = document.getElementById('imagePostUrl');
       if (imageInput) imageInput.value = nextImageUrl;
       appliedDefaultMediaPostUrl = nextImageUrl;
-      window.dispatchEvent(new CustomEvent('nga:default-media-post', { detail: { postUrl: nextImageUrl } }));
+      await requestMediaPostLoad(nextImageUrl);
     } else if (loadedPost(currentMediaContext)) {
       // Clearing the optional image-post address while one is loaded detaches it.
       try {
         await window.bbcodePreview.unloadMediaPost();
         currentMediaContext = null;
+        updateLastWorkspace({ imageUrl: '' });
         window.dispatchEvent(new CustomEvent('nga:media-reset'));
         setStatus('已关闭图片资源帖');
       } catch (error) {
         setStatus('关闭图片资源帖失败：' + (error.message || '请重试'), true);
       }
-    }
+    } else updateLastWorkspace({ imageUrl: '' });
   }
 
   async function saveCurrentPost() {
@@ -1164,7 +1413,7 @@ import {
       openPostSetup();
       return;
     }
-    const postUrl = currentPostContext.originalUrl;
+    const postUrl = currentPostContext.requestedUrl || currentPostContext.originalUrl;
     if (!postUrl) {
       setStatus('无法确定当前版头帖地址，请重新打开帖子', true);
       return;
@@ -1721,6 +1970,11 @@ import {
     return SORT_MODES.has(value) ? value : 'default';
   }
 
+  function readSimpleSortMode() {
+    const value = localStorage.getItem(SIMPLE_SORT_STORAGE_KEY);
+    return SORT_MODES.has(value) ? value : 'default';
+  }
+
   function initResourceSorting() {
     resourceSort.value = resourceSortMode;
     resourceSort.addEventListener('change', function () {
@@ -1731,12 +1985,27 @@ import {
       rebuildResourceTree();
       restoreResourceViewState(viewState);
     });
-    resourceSearch.addEventListener('input', function () { resourceQuery = resourceSearch.value.trim().toLocaleLowerCase('zh-Hans-CN'); rebuildResourceTree(); });
+    resourceSearch.addEventListener('input', function () { resourceQuery = normalizeResourceQuery(resourceSearch.value); rebuildResourceTree(); });
     resourceTypeFilter.addEventListener('change', function () { resourceType = resourceTypeFilter.value || 'all'; rebuildResourceTree(); });
     resourceList.addEventListener('toggle', function (event) {
       const details = event.target.closest && event.target.closest('.catalog-dir[data-directory-key]');
       if (details) directoryOpenState.set(details.dataset.directoryKey, details.open);
     }, true);
+    simpleResourceSearch.addEventListener('input', function () {
+      simpleResourceQuery = normalizeResourceQuery(simpleResourceSearch.value);
+      rebuildSimpleMode();
+    });
+    simpleResourceTypeFilter.addEventListener('change', function () {
+      simpleResourceType = simpleResourceTypeFilter.value || 'all';
+      rebuildSimpleMode();
+    });
+    simpleResourceSort.value = simpleResourceSortMode;
+    simpleResourceSort.addEventListener('change', function () {
+      const next = simpleResourceSort.value;
+      simpleResourceSortMode = SORT_MODES.has(next) ? next : 'default';
+      localStorage.setItem(SIMPLE_SORT_STORAGE_KEY, simpleResourceSortMode);
+      rebuildSimpleMode();
+    });
   }
 
   function deriveResourceView(model, resources) {
@@ -1758,9 +2027,8 @@ import {
     currentProjection = projection;
     if (advancedModePanel.hidden) advancedNeedsRender = true;
     else {
-    const projectedResources=Array.from(currentProjectedResourceById.values());
     const html=renderModelSummary(currentModel,currentResourceBindings)+renderTreeNode(tree,0); measurePerf('model.innerHTML',()=>{resourceList.innerHTML=html;hydrateIcons(resourceList)},{resources:currentResourceBindings.length});
-    const visible=projectedResources.filter(resourceMatches);
+    const visible=collectFilteredResources(tree,resourceQuery,resourceType);
     if(!visible.some(item=>item.stableId===selectedResourceId)) selectedResourceId=visible[0]?.stableId||'';
     selectResource(selectedResourceId,{reveal:false});
       advancedNeedsRender = false;
@@ -1801,7 +2069,7 @@ import {
   }
   function collectVisibleSimpleBlocks(root) {
     const result=[];
-    function visit(node, hidden) { node.children.forEach(function(child) { const childHidden=hidden||child.hiddenInSimpleMode; if(!child.isLeaf&&simpleBlockVisible(child,hidden)){result.push(child);visit(child,childHidden);} }); }
+    function visit(node, hidden) { node.children.forEach(function(child) { const childHidden=hidden||child.hiddenInSimpleMode; if(!child.isLeaf&&simpleBlockVisible(child,hidden)&&simpleNodeHasMatches(child)){result.push(child);visit(child,childHidden);} }); }
     visit(root,false); return result;
   }
   function resourceIconMetadata(type) { return type === 'image' ? {icon:'image',label:'图片'} : type === 'text' ? {icon:'type',label:'文本'} : type === 'url' ? {icon:'link',label:'链接'} : {icon:'settings-2',label:'属性'}; }
@@ -1809,20 +2077,37 @@ import {
   function renderResourceIcon(type, options={}) { const metadata=resourceIconMetadata(type), tone=options.tone||'', title=options.title||metadata.label; return '<i data-lucide="'+metadata.icon+'" class="resource-icon'+(tone?' '+tone:'')+'" title="'+escapeHtml(title)+'" role="img" aria-label="'+escapeHtml(title)+'"></i>'; }
   function renderSimpleBlockIcons(block) { const items=directSimpleResources(block), types=new Set(items.map(item=>item.type)); return '<span class="simple-block-icons">'+['image','text','url','attr'].filter(type=>types.has(type)).map(function(type){ const metadata=resourceIconMetadata(type),tone=occupancyTone(items.filter(item=>item.type===type)),label=metadata.label+'：'+tone.label; return renderResourceIcon(type,{tone:tone.className,title:label}); }).join('')+'</span>'; }
   function visibleSimpleChildBlocks(node) {
-    return node.children.filter(child=>!child.isLeaf&&simpleBlockVisible(child,false));
+    const children = node.children.filter(child=>!child.isLeaf&&simpleBlockVisible(child,false)&&simpleNodeHasMatches(child));
+    return children.sort(function (a, b) {
+      if (a.isSystemUncategorized !== b.isSystemUncategorized) return a.isSystemUncategorized ? 1 : -1;
+      const compared = naturalCompare(a.name, b.name);
+      return (simpleResourceSortMode === 'name-desc' ? -compared : compared) || a.sourceOrder - b.sourceOrder;
+    });
   }
   function renderSimpleBlockTree(node, depth=0) { return visibleSimpleChildBlocks(node).map(function(child){ const childBlocks=visibleSimpleChildBlocks(child),hasChildren=childBlocks.length>0,open=hasChildren&&(simpleDirectoryOpenState.has(child.key)?simpleDirectoryOpenState.get(child.key):!child.isSystemUncategorized),selected=child.logicalId===selectedSimpleBlockId?' is-active':'',items=directSimpleResources(child),empty=items.length&&items.every(item=>item.valueState==='disabled')?' is-empty':'',systemLabel=child.isSystemUncategorized?'<span class="dir-system-mark">（系统）</span>':'',disclosure=hasChildren?'<button type="button" class="simple-tree-disclosure" data-simple-disclosure aria-label="'+(open?'折叠 ':'展开 ')+escapeHtml(child.name)+'" aria-expanded="'+open+'"><span aria-hidden="true">'+(open?'▼':'▶')+'</span></button>':'<span class="simple-tree-spacer" aria-hidden="true"></span>'; return '<div class="catalog-dir simple-catalog-dir'+(child.isSystemUncategorized?' catalog-dir-system':'')+selected+empty+'" data-simple-directory-key="'+escapeHtml(child.key)+'" data-simple-block-id="'+escapeHtml(child.logicalId)+'" data-node-kind="Block" data-node-name="'+escapeHtml(child.name)+'" data-token-ids="'+escapeHtml(Array.from(child.tokenIds).join(','))+'" data-logical-path="'+escapeHtml(JSON.stringify(child.logicalPath))+'" style="--depth:'+depth+'"><div class="simple-tree-row">'+disclosure+'<button type="button" class="simple-tree-select" data-simple-select><span class="dir-name-static">'+escapeHtml(child.name)+systemLabel+'</span>'+renderSimpleBlockIcons(child)+'</button></div>'+(hasChildren?'<div class="simple-tree-children"'+(open?'':' hidden')+'>'+renderSimpleBlockTree(child,depth+1)+'</div>':'')+'</div>'; }).join(''); }
   function rebuildSimpleMode(projectedTree = currentProjection && currentProjection.tree) {
     if (!currentModel || !simpleBlockList || !simpleInspector) return;
     const tree=projectedTree || buildResourceTree(currentModel,currentResourceBindings), blocks=collectVisibleSimpleBlocks(tree);
-    if (!selectedSimpleBlockId || !blocks.some(block=>block.logicalId===selectedSimpleBlockId)) selectedSimpleBlockId=blocks[0]?.logicalId||'';
+    const selectableBlocks=blocks.filter(simpleBlockHasDirectMatches);
+    if (!selectedSimpleBlockId || !selectableBlocks.some(block=>block.logicalId===selectedSimpleBlockId)) selectedSimpleBlockId=selectableBlocks[0]?.logicalId||blocks[0]?.logicalId||'';
     simpleBlockList.innerHTML=blocks.length?'<div class="catalog-node simple-catalog-tree">'+renderSimpleBlockTree(tree,0)+'</div>':'<div class="resource-empty">没有可在快速模式中编辑的区块</div>';
     hydrateIcons(simpleBlockList);
     renderSimpleInspector(blocks.find(block=>block.logicalId===selectedSimpleBlockId));
     simpleNeedsRender = false;
   }
   function directSimpleResources(block) {
-    return block.children.filter(child=>child.isLeaf).flatMap(child=>child.resources).filter(item=>!item.hiddenInSimpleMode);
+    const blockMatched=blockMatchesQuery(block,simpleResourceQuery);
+    const resources = block.children.filter(child=>child.isLeaf).flatMap(child=>filteredResources(child.resources,simpleResourceQuery,simpleResourceType,blockMatched,item=>!item.hiddenInSimpleMode));
+    if (simpleResourceSortMode === 'default') return resources;
+    return resources.sort(function (a, b) {
+      const compared = naturalCompare(a.leafName, b.leafName);
+      return (simpleResourceSortMode === 'name-desc' ? -compared : compared) || Number(a.id.slice(1)) - Number(b.id.slice(1));
+    });
+  }
+  function simpleBlockHasDirectMatches(block) {
+    if(!simpleResourceQuery&&simpleResourceType==='all')return true;
+    if(blockMatchesQuery(block,simpleResourceQuery))return true;
+    return block.children.filter(child=>child.isLeaf).some(child=>filteredResources(child.resources,simpleResourceQuery,simpleResourceType,false,item=>!item.hiddenInSimpleMode).length);
   }
   function renderSimpleInspector(block) {
     if (!block) { simpleInspector.innerHTML='<div class="resource-inspector-empty">没有可编辑的区块</div>'; return; }
@@ -1852,31 +2137,63 @@ import {
     return errorHtml;
   }
 
-  function resourceMatches(item) {
-    if (resourceType !== 'all' && item.type !== resourceType) return false;
-    if (!resourceQuery) return true;
-    return [item.leafName,item.parentName,item.path,item.sourceKind,item.type].some(value=>String(value||'').toLocaleLowerCase('zh-Hans-CN').includes(resourceQuery));
+  function normalizeResourceQuery(value) { return String(value||'').trim().toLocaleLowerCase('zh-Hans-CN'); }
+  function searchableResourceValue(item) {
+    return item.type==='image' ? item.url : item.type==='text'||item.type==='url' ? item.value : '';
   }
-  function nodeHasMatches(node) { return node.resources.some(resourceMatches) || node.children.some(nodeHasMatches); }
+  function resourceMatchesQuery(item, query) {
+    if(!query)return true;
+    return [item.leafName,searchableResourceValue(item)].some(value=>normalizeResourceQuery(value).includes(query));
+  }
+  function resourceMatchesType(item, type) { return type==='all'||item.type===type; }
+  function filteredResources(resources, query, type, ownerBlockMatched=false, isVisible=()=>true) {
+    return resources.filter(item=>isVisible(item)&&resourceMatchesType(item,type)&&(ownerBlockMatched||resourceMatchesQuery(item,query)));
+  }
+  function blockMatchesQuery(node, query) { return Boolean(query)&&normalizeResourceQuery(node?.name).includes(query); }
+  function nodeContainsType(node, type, isResourceVisible=()=>true, isNodeVisible=()=>true) {
+    if(!isNodeVisible(node))return false;
+    if(node.resources.some(item=>isResourceVisible(item)&&resourceMatchesType(item,type)))return true;
+    return node.children.some(child=>nodeContainsType(child,type,isResourceVisible,isNodeVisible));
+  }
+  function nodeHasMatches(node, query, type, isResourceVisible=()=>true, isNodeVisible=()=>true) {
+    if(!isNodeVisible(node))return false;
+    if(!query&&type==='all')return true;
+    if(!node.isLeaf&&blockMatchesQuery(node,query)&&(type==='all'||nodeContainsType(node,type,isResourceVisible,isNodeVisible)))return true;
+    if(filteredResources(node.resources,query,type,false,isResourceVisible).length)return true;
+    return node.children.some(child=>nodeHasMatches(child,query,type,isResourceVisible,isNodeVisible));
+  }
+  function simpleNodeHasMatches(node) {
+    return nodeHasMatches(node,simpleResourceQuery,simpleResourceType,item=>!item.hiddenInSimpleMode,item=>!item.hiddenInSimpleMode);
+  }
+  function collectFilteredResources(node, query, type, result=[]) {
+    const ownerBlockMatched=blockMatchesQuery(node,query);
+    result.push(...filteredResources(node.resources,query,type,ownerBlockMatched));
+    node.children.forEach(function(child){
+      if(child.isLeaf)result.push(...filteredResources(child.resources,query,type,ownerBlockMatched));
+      else if(nodeHasMatches(child,query,type))collectFilteredResources(child,query,type,result);
+    });
+    return result;
+  }
 
   function renderTreeNode(node, depth) {
-    const children = node.children.slice().sort(compareDirectories).filter(nodeHasMatches);
+    const ownerBlockMatched=blockMatchesQuery(node,resourceQuery);
+    const children = node.children.slice().sort(compareDirectories).filter(child=>child.isLeaf?filteredResources(child.resources,resourceQuery,resourceType,ownerBlockMatched).length:nodeHasMatches(child,resourceQuery,resourceType));
     const childHtml = children.map(function (child) {
       const tokenIds = Array.from(child.tokenIds);
       const systemLabel = child.isSystemUncategorized ? '<span class="dir-system-mark">（系统）</span>' : '';
       const isOpen = directoryOpenState.has(child.key) ? directoryOpenState.get(child.key) : !child.isSystemUncategorized;
-      if(child.isLeaf) return renderLeafNode(child,depth);
+      if(child.isLeaf) return renderLeafNode(child,depth,ownerBlockMatched);
       return '<details class="catalog-dir' + (child.isSystemUncategorized ? ' catalog-dir-system' : '') + '" data-node-kind="Block" data-node-name="' + escapeHtml(child.name) + '" data-token-ids="' + escapeHtml(tokenIds.join(',')) + '" data-directory-key="' + escapeHtml(child.key) + '" data-logical-path="' + escapeHtml(JSON.stringify(child.logicalPath)) + '"' + (isOpen ? ' open' : '') + ' style="--depth:' + depth + '"><summary tabindex="0" role="treeitem"><span class="dir-name-static">' + escapeHtml(child.name) + systemLabel + '</span><span class="dir-count">' + child.resourceCount + '</span></summary>' + renderTreeNode(child, depth + 1) + '</details>';
     }).join('');
-    const resources = node.resources.filter(resourceMatches);
+    const resources = filteredResources(node.resources,resourceQuery,resourceType,ownerBlockMatched);
     if (resourceSortMode !== 'default') resources.sort(compareResources);
-    return '<div class="catalog-node">' + childHtml + resources.map(renderResourceItem).join('') + '</div>';
+    return '<div class="catalog-node">' + childHtml + resources.map(item=>renderResourceItem(item,{depth})).join('') + '</div>';
   }
 
-  function renderLeafNode(node, depth) {
-    const resources=node.resources.slice(); if(resourceSortMode!=='default')resources.sort(compareResources);
+  function renderLeafNode(node, depth, ownerBlockMatched=false) {
+    const resources=filteredResources(node.resources,resourceQuery,resourceType,ownerBlockMatched); if(resourceSortMode!=='default')resources.sort(compareResources);
     if(!resources.length)return '';
-    return '<div class="catalog-leaf" data-depth="'+depth+'">'+resources.map((item,index)=>renderResourceItem(item,{node,index,count:resources.length})).join('')+'</div>';
+    return '<div class="catalog-leaf" data-depth="'+depth+'">'+resources.map((item,index)=>renderResourceItem(item,{node,index,count:resources.length,depth})).join('')+'</div>';
   }
 
   function compareDirectories(a, b) {
@@ -1897,7 +2214,7 @@ import {
     const name=item.leafName, tooltipData=buildResourceTooltipData(item), tokenIds=item.leafRenameDescriptor.tokenIds;
     const icon=renderResourceIcon(item.type,{tone:item.valueState==='disabled'?'is-empty':'is-occupied'});
     const dropAttrs=item.type==='image'?' data-drop-target="image-slot" data-drop-stable-id="'+escapeHtml(item.stableId)+'"':'';
-    return '<button type="button" role="treeitem" class="resource-row'+(item.stableId===selectedResourceId?' is-active':'')+'"'+dropAttrs+' data-node-kind="'+escapeHtml(item.modelKind)+'" data-node-name="'+escapeHtml(name)+'" data-token-ids="'+escapeHtml(tokenIds.join(','))+'" data-resource-key="'+escapeHtml(resourceAnchorKey(item))+'" data-resource-id="'+escapeHtml(item.stableId)+'" data-logical-path="'+escapeHtml(JSON.stringify(item.logicalPath))+'" data-tooltip-kind="'+escapeHtml(tooltipData.kind)+'" data-tooltip-path="'+escapeHtml(tooltipData.path)+'" data-tooltip-value="'+escapeHtml(tooltipData.value)+'" data-tooltip-empty="'+String(Boolean(tooltipData.empty))+'" data-tooltip-preview="'+escapeHtml(tooltipData.preview||'')+'">'+icon+'<span class="resource-row-main"><strong>'+escapeHtml(name)+'</strong></span><span class="resource-line">L'+escapeHtml(item.line||'')+'</span></button>';
+    return '<button type="button" role="treeitem" class="resource-row'+(item.stableId===selectedResourceId?' is-active':'')+'" style="--depth:'+Number(leaf.depth||0)+'"'+dropAttrs+' data-node-kind="'+escapeHtml(item.modelKind)+'" data-node-name="'+escapeHtml(name)+'" data-token-ids="'+escapeHtml(tokenIds.join(','))+'" data-resource-key="'+escapeHtml(resourceAnchorKey(item))+'" data-resource-id="'+escapeHtml(item.stableId)+'" data-logical-path="'+escapeHtml(JSON.stringify(item.logicalPath))+'" data-tooltip-kind="'+escapeHtml(tooltipData.kind)+'" data-tooltip-path="'+escapeHtml(tooltipData.path)+'" data-tooltip-value="'+escapeHtml(tooltipData.value)+'" data-tooltip-empty="'+String(Boolean(tooltipData.empty))+'" data-tooltip-preview="'+escapeHtml(tooltipData.preview||'')+'">'+icon+'<span class="resource-row-main"><strong>'+escapeHtml(name)+'</strong></span><span class="resource-line">L'+escapeHtml(item.line||'')+'</span></button>';
   }
 
   function renderResourceInspector(item) {

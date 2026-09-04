@@ -1,4 +1,4 @@
-﻿const fs=require('fs'),assert=require('assert');const test=require('node:test');const html=fs.readFileSync('src/index.html','utf8'),css=fs.readFileSync('src/app.css','utf8'),adapter=fs.readFileSync('src/editor-adapter.js','utf8'),renderer=fs.readFileSync('src/renderer.js','utf8');assert.match(html,/id="resourceSearch"/);assert.match(html,/id="resourceInspector"/);assert.match(css,/grid-template-rows:auto auto minmax\(0,1fr\) auto/);assert.doesNotMatch(css,/\.cm-editor/);assert.match(adapter,/editor\.api\.js/);for(const component of ['findController','contextmenu','bracketMatching'])assert.match(adapter,new RegExp(component));assert.doesNotMatch(adapter,/editor\.main\.js/);assert.match(adapter,/ResizeObserver/);assert.match(adapter,/contextmenu:false/);assert.match(renderer,/function resourceMatches/);assert.match(renderer,/function selectResource/);
+﻿const fs=require('fs'),assert=require('assert');const test=require('node:test');const html=fs.readFileSync('src/index.html','utf8'),css=fs.readFileSync('src/app.css','utf8'),adapter=fs.readFileSync('src/editor-adapter.js','utf8'),renderer=fs.readFileSync('src/renderer.js','utf8');assert.match(html,/id="resourceSearch"/);assert.match(html,/id="resourceInspector"/);assert.match(css,/grid-template-rows:auto auto minmax\(0,1fr\) auto/);assert.doesNotMatch(css,/\.cm-editor/);assert.match(adapter,/editor\.api\.js/);for(const component of ['findController','contextmenu','bracketMatching'])assert.match(adapter,new RegExp(component));assert.doesNotMatch(adapter,/editor\.main\.js/);assert.match(adapter,/ResizeObserver/);assert.match(adapter,/contextmenu:false/);assert.match(renderer,/function resourceMatchesQuery/);assert.match(renderer,/function selectResource/);
 
 assert.match(html,/id="resourceTooltip"/);
 assert.match(fs.readFileSync('src/banner-model-view.js','utf8'),/ancestorNames/);
@@ -29,6 +29,34 @@ test('numeric style controls support thousandth precision', () => {
   assert.doesNotMatch(renderer,/step: 'any'/);
 });
 
+test('quick sorting, common posts, export, browser actions and workspace restore are wired', () => {
+  const html = fs.readFileSync('src/index.html', 'utf8');
+  const chrome = fs.readFileSync('src/chrome.css', 'utf8');
+  const renderer = fs.readFileSync('src/renderer.js', 'utf8');
+  const imageManager = fs.readFileSync('src/image-manager.js', 'utf8');
+  const main = fs.readFileSync('src/main.js', 'utf8');
+  const preload = fs.readFileSync('src/preload.js', 'utf8');
+  const defaults = JSON.parse(fs.readFileSync('src/default-saved-posts.json', 'utf8'));
+  assert.match(html, /id="simpleResourceSort"/);
+  assert.match(chrome, /\.simple-catalog-dir > \.simple-tree-row \{[^}]*position:sticky[^}]*top:calc\(var\(--depth,0\)/);
+  assert.match(renderer, /SIMPLE_SORT_STORAGE_KEY = 'simpleResourceSortMode'/);
+  assert.match(renderer, /simpleResourceSortMode === 'name-desc'/);
+  assert.match(html, /id="exportPost"[^>]*title="导出帖子代码到本地"/);
+  assert.match(html, /id="exportPost" class="banner-action toolbar-icon-action"[^>]*aria-label="导出帖子"[^>]*><i[^>]*data-lucide="download"[^>]*><\/i><\/button>/);
+  assert.match(html, /id="openBannerExternal"[^>]*title="在浏览器中打开"/);
+  assert.match(html, /id="reimportPost" class="banner-action toolbar-icon-action"[^>]*aria-label="重新读取"[^>]*><i[^>]*data-lucide="refresh-cw"[^>]*><\/i><\/button>/);
+  assert.match(html, /id="openImageExternal"[^>]*title="在浏览器中打开"/);
+  assert.match(html, /id="imageManagerChange"[^>]*title="打开帖子"/);
+  assert.match(preload, /exportPost: \(payload\) => ipcRenderer\.invoke\('post:export', payload\)/);
+  assert.match(main, /ipcMain\.handle\('post:export'/);
+  assert.match(imageManager, /openExternalButton.*api\.openExternal/s);
+  assert.deepEqual(defaults.map((item) => item.title), ['鸣潮', '星塔旅人', '手综', '游综']);
+  assert.match(renderer, /SAVED_POSTS_STORAGE_KEY = 'savedPostsV1'/);
+  assert.match(renderer, /LAST_WORKSPACE_STORAGE_KEY = 'lastWorkspaceV1'/);
+  assert.match(renderer, /async function restoreLastWorkspace/);
+  assert.match(renderer, /await importBannerPost\(workspace\.bannerUrl\)[\s\S]*requestMediaPostLoad\(workspace\.imageUrl\)/);
+});
+
 test('the preview reproduces NGA post typography without app box-model leakage', () => {
   const css=fs.readFileSync('src/app.css','utf8');
   assert.match(css,/\.preview-content \{[^}]*font-size: 1\.085em;[^}]*line-height: 1\.9em;[^}]*overflow-wrap: break-word;[^}]*word-break: break-all;/);
@@ -49,7 +77,7 @@ const colorRenderer=fs.readFileSync('src/renderer.js','utf8'),colorCss=fs.readFi
 
 const alphaRenderer=fs.readFileSync('src/renderer.js','utf8'),alphaCss=fs.readFileSync('src/app.css','utf8'),undoAdapter=fs.readFileSync('src/editor-adapter.js','utf8');assert.doesNotMatch(alphaRenderer,/color-alpha-control/);assert.match(alphaRenderer,/color-alpha-range/);assert.match(alphaRenderer,/data-color-alpha="1"/);assert.match(alphaCss,/\.color-alpha-preview-fill/);assert.match(alphaCss,/height: 34px/);assert.match(undoAdapter,/undo:\(\)=>model\.undo\(\)/);assert.match(undoAdapter,/redo:\(\)=>model\.redo\(\)/);assert.match(undoAdapter,/canUndo:\(\)=>model\.canUndo\(\)/);assert.match(undoAdapter,/getHistoryVersion:\(\)=>model\.getAlternativeVersionId\(\)/);assert.match(alphaRenderer,/function initBbcodeUndoRouting/);assert.match(alphaRenderer,/event\.target === bannerSubjectInput/);assert.match(alphaRenderer,/event\.stopPropagation\(\)/);assert.match(alphaRenderer,/function restoreWorkspaceHistory/);
 
-const simpleHtml=fs.readFileSync('src/index.html','utf8'),simpleRenderer=fs.readFileSync('src/renderer.js','utf8'),simpleCss=fs.readFileSync('src/app.css','utf8');for(const id of ['simpleModeTab','simpleModePanel','simpleBlockList','simpleInspector'])assert.equal((simpleHtml.match(new RegExp('id="'+id+'"','g'))||[]).length,1);for(const name of ['simpleBlockVisible','rebuildSimpleMode','renderSimpleInspector','renderSimpleSlot'])assert.equal((simpleRenderer.match(new RegExp('function '+name,'g'))||[]).length,1);assert.match(simpleRenderer,/simpleDirectoryOpenState.has\(child.key\)\?simpleDirectoryOpenState.get\(child.key\):!child.isSystemUncategorized/);assert.doesNotMatch(simpleRenderer,/return !node\.isSystemUncategorized/);assert.match(simpleRenderer,/const visible=currentModel\.blocks\.filter\(block=>!block\.hiddenInSimpleMode\)/);assert.doesNotMatch(simpleRenderer,/!block\.virtual&&!block\.hiddenInSimpleMode/);assert.match(simpleRenderer,/function directSimpleResources/);assert.match(simpleRenderer,/block\.children\.filter\(child=>child\.isLeaf\)\.flatMap\(child=>child\.resources\)/);assert.match(simpleRenderer,/renderResourceEditor\(item,\{simple:true\}\)/);assert.match(simpleRenderer,/function renderImageEditor\(item, options = \{\}\)/);assert.match(simpleRenderer,/!options\.simple && item\.params/);assert.match(simpleRenderer,/simple-image-clear/);assert.match(simpleCss,/\.simple-workspace/);assert.doesNotMatch(simpleRenderer,/color-alpha-popover|data-alpha-picker-toggle|toggleAlphaPicker/);assert.match(simpleRenderer,/color-alpha-inline/);assert.match(simpleRenderer,/data-edit-kind="color-alpha-range"/);
+const simpleHtml=fs.readFileSync('src/index.html','utf8'),simpleRenderer=fs.readFileSync('src/renderer.js','utf8'),simpleCss=fs.readFileSync('src/app.css','utf8');for(const id of ['simpleModeTab','simpleModePanel','simpleBlockList','simpleInspector'])assert.equal((simpleHtml.match(new RegExp('id="'+id+'"','g'))||[]).length,1);for(const name of ['simpleBlockVisible','rebuildSimpleMode','renderSimpleInspector','renderSimpleSlot'])assert.equal((simpleRenderer.match(new RegExp('function '+name,'g'))||[]).length,1);assert.match(simpleRenderer,/simpleDirectoryOpenState.has\(child.key\)\?simpleDirectoryOpenState.get\(child.key\):!child.isSystemUncategorized/);assert.doesNotMatch(simpleRenderer,/return !node\.isSystemUncategorized/);assert.match(simpleRenderer,/const visible=currentModel\.blocks\.filter\(block=>!block\.hiddenInSimpleMode\)/);assert.doesNotMatch(simpleRenderer,/!block\.virtual&&!block\.hiddenInSimpleMode/);assert.match(simpleRenderer,/function directSimpleResources/);assert.match(simpleRenderer,/block\.children\.filter\(child=>child\.isLeaf\)\.flatMap\(child=>filteredResources\(child\.resources/);assert.match(simpleRenderer,/renderResourceEditor\(item,\{simple:true\}\)/);assert.match(simpleRenderer,/function renderImageEditor\(item, options = \{\}\)/);assert.match(simpleRenderer,/!options\.simple && item\.params/);assert.match(simpleRenderer,/simple-image-clear/);assert.match(simpleCss,/\.simple-workspace/);assert.doesNotMatch(simpleRenderer,/color-alpha-popover|data-alpha-picker-toggle|toggleAlphaPicker/);assert.match(simpleRenderer,/color-alpha-inline/);assert.match(simpleRenderer,/data-edit-kind="color-alpha-range"/);
 
 const simpleTreeRenderer=fs.readFileSync('src/renderer.js','utf8'),simpleTreeCss=fs.readFileSync('src/app.css','utf8');assert.match(simpleTreeRenderer,/function renderSimpleBlockTree/);assert.match(simpleTreeRenderer,/class=\"catalog-dir simple-catalog-dir/);assert.match(simpleTreeRenderer,/simpleDirectoryOpenState/);assert.match(simpleTreeRenderer,/function renderSimpleBlockIcons/);for(const icon of ['image','type','link','settings-2'])assert.match(simpleTreeRenderer,new RegExp(icon));assert.match(simpleTreeRenderer,/directSimpleResources\(block\)/);assert.doesNotMatch(simpleTreeCss,/\.simple-block-row/);assert.match(simpleTreeCss,/\.simple-catalog-dir\.is-active > \.simple-tree-row/);assert.match(simpleTreeRenderer,/const dropAttrs=item\.type==='image'\?' data-drop-target=\"image-slot\" data-drop-stable-id=/);assert.match(simpleTreeRenderer,/advancedModePanel\.contains\(node\) \|\| simpleModePanel\.contains\(node\)/);assert.match(simpleTreeRenderer,/const dropWorkspace = document\.querySelector\('\.editor-pane'\)/);
 
@@ -407,7 +435,7 @@ test('after login the user is asked for a banner post and an optional image post
   assert.match(css,/\.post-setup-gate \{ z-index:19990; \}/);
   assert.match(css,/\.post-setup-status\.is-ok/);
   assert.match(renderer,/function showPostSetupIfNeeded/);
-  assert.match(renderer,/if \(authenticated\) showPostSetupIfNeeded\(\)/);
+  assert.match(renderer,/if \(authenticated && becameAuthenticated\) void restoreLastWorkspace\(\)/);
   assert.match(renderer,/loadedPost\(currentPostContext\)/);
   assert.match(renderer,/function inspectPostSetupUrl/);
   assert.match(renderer,/function applyDefaultImagePostFromBanner/);
@@ -424,7 +452,7 @@ test('after login the user is asked for a banner post and an optional image post
   assert.match(renderer,/current !== autoFilledImageUrl/);
   assert.match(preload,/inspectPost: \(postUrl\) => ipcRenderer\.invoke\('post:inspect', postUrl\)/);
   const inspect=main.slice(main.indexOf("ipcMain.handle('post:inspect'"), main.indexOf("ipcMain.handle('post:load'"));
-  assert.match(inspect,/openEditablePostContext\(parsePostUrl\(postUrl\)\)/);
+  assert.match(inspect,/const parsed = parsePostUrl\(postUrl\)[\s\S]*openEditablePostContext\(parsed\)/);
   assert.doesNotMatch(inspect,/mainPostContext\s*=/);
   assert.doesNotMatch(inspect,/imagePostContext\s*=/);
   const setup=renderer.match(/async function submitPostSetup\([\s\S]*?\n  \}/)[0];
@@ -432,9 +460,9 @@ test('after login the user is asked for a banner post and an optional image post
   assert.match(setup,/inspectPostSetupUrl\('banner'\)/);
   assert.doesNotMatch(setup,/applyDefault/);
   assert.match(setup,/importBannerPost\(bannerUrl\)/);
-  assert.match(setup,/nga:default-media-post/);
+  assert.match(setup,/requestMediaPostLoad\(nextImageUrl\)/);
   assert.ok(setup.indexOf("inspectPostSetupUrl('banner')")<setup.indexOf('importBannerPost(bannerUrl)'),'the editor check must precede the import');
-  assert.ok(setup.indexOf('importBannerPost(bannerUrl)')<setup.indexOf('nga:default-media-post'),'banner post must load before the image post');
+  assert.ok(setup.indexOf('importBannerPost(bannerUrl)')<setup.indexOf('requestMediaPostLoad(nextImageUrl)'),'banner post must load before the image post');
   assert.doesNotMatch(renderer,/preferSetupMediaPost/);
   const init=renderer.match(/async function init\(\) \{[\s\S]*?\n  \}/)[0];
   assert.match(init,/postSetupForm\.addEventListener\('submit', submitPostSetup\)/);
@@ -627,7 +655,7 @@ test('banner identity and actions share one compact flat group', () => {
   const css=fs.readFileSync('src/app.css','utf8');
   const shell=(css.match(/\.banner-cluster \{[^}]*\}/g)||[]).at(-1);
   assert.ok(shell,'the identity group must have a final surface rule');
-  assert.match(shell,/border-radius:\s*6px/);
+  assert.match(shell,/border-radius:\s*var\(--ui-radius\)/);
   assert.match(shell,/border:\s*1px solid var\(--line-soft\)/);
   assert.match(shell,/background:\s*var\(--surface-subtle\)/);
   const shared=(css.match(/\.banner-cluster > button \{[^}]*\}/g)||[]).at(-1);
@@ -682,15 +710,48 @@ test('clearing the image-post address unloads the current image post', () => {
   assert.match(submit,/nga:media-reset/);
 });
 
-test('advanced feature bar sits on top of the left resource tree', () => {
+test('quick and advanced feature bars share a one-row search, type and sort layout', () => {
   const html=fs.readFileSync('src/index.html','utf8');
   const css=fs.readFileSync('src/app.css','utf8');
   assert.match(html,/class="advanced-tree"/);
   assert.ok(html.indexOf('id="resourceTools"')<html.indexOf('id="resourceList"'),'feature bar must precede the tree');
+  assert.ok(html.indexOf('id="simpleResourceTools"')<html.indexOf('id="simpleBlockList"'),'simple feature bar must precede the tree');
   assert.match(css,/\.advanced-tree \{[^}]*grid-template-rows:\s*auto minmax\(0,\s*1fr\)/);
-  assert.match(html,/class="resource-tools-search"[\s\S]*class="resource-tools-options"/);
+  for(const id of ['resourceSearch','resourceTypeFilter','resourceSort','simpleResourceSearch','simpleResourceTypeFilter','simpleResourceSort'])assert.match(html,new RegExp('id="'+id+'"'));
+  assert.equal((html.match(/placeholder="搜索"/g)||[]).length,2);
+  assert.doesNotMatch(html,/搜索资源|resource-tools-search|resource-tools-options/);
   assert.doesNotMatch(html,/id="resourceCount"/);
-  assert.match(css,/#advancedModePanel \.resource-tools \{[^}]*grid-template-rows:\s*auto auto/);
+  assert.match(css,/#advancedModePanel \.resource-tools,[\s\S]*#simpleModePanel \.resource-tools \{[^}]*grid-template-columns:minmax\(44px,1fr\) 76px 76px/);
+});
+
+test('resource search uses user-facing names and editable content only', () => {
+  const renderer=fs.readFileSync('src/renderer.js','utf8');
+  const names=['normalizeResourceQuery','searchableResourceValue','resourceMatchesQuery','resourceMatchesType','filteredResources','blockMatchesQuery'];
+  const source=names.map((name)=>renderer.match(new RegExp('  function '+name+'\\([\\s\\S]*?\\n  \\}'))?.[0].trim()).join('\n');
+  const helpers=new Function(source+'\nreturn {'+names.join(',')+'};')();
+  const image={type:'image',leafName:'主视觉',url:'./mon_202609/banner.webp',value:'ignored'};
+  const text={type:'text',leafName:'说明',value:'欢迎来到版面'};
+  const link={type:'url',leafName:'入口',value:'https://bbs.nga.cn/thread.php?fid=-444012'};
+  const attr={type:'attr',leafName:'样式',value:'secret-token'};
+  assert.equal(helpers.resourceMatchesQuery(image,'banner.webp'),true);
+  assert.equal(helpers.resourceMatchesQuery(text,'欢迎'),true);
+  assert.equal(helpers.resourceMatchesQuery(link,'fid=-444012'),true);
+  assert.equal(helpers.resourceMatchesQuery(attr,'secret-token'),false);
+  assert.equal(helpers.resourceMatchesQuery({...attr,path:'可搜索路径',sourceKind:'可搜索类型'},'可搜索'),false);
+  assert.deepEqual(helpers.filteredResources([image,text],'版头背景','image',true),[image]);
+  assert.equal(helpers.blockMatchesQuery({name:'版头背景'},'版头'),true);
+  assert.match(renderer,/let resourceQuery = '';[\s\S]*let simpleResourceQuery = '';/);
+  assert.match(renderer,/simpleResourceSearch\.addEventListener\('input'/);
+  assert.match(renderer,/resourceSearch\.addEventListener\('input'/);
+  assert.match(renderer,/const selectableBlocks=blocks\.filter\(simpleBlockHasDirectMatches\)/);
+});
+
+test('advanced block and slot rows receive the same explicit visual depth', () => {
+  const renderer=fs.readFileSync('src/renderer.js','utf8');
+  assert.match(renderer,/<details class="catalog-dir[\s\S]*style="--depth:' \+ depth/);
+  assert.match(renderer,/renderLeafNode\(child,depth,ownerBlockMatched\)/);
+  assert.match(renderer,/renderResourceItem\(item,\{node,index,count:resources\.length,depth\}\)/);
+  assert.match(renderer,/class="resource-row[\s\S]*style="--depth:'\+Number\(leaf\.depth\|\|0\)/);
 });
 
 test('image cards drag from the preview and expose size-aware context actions', () => {
@@ -711,7 +772,7 @@ test('image pane is flush and the advanced feature bar uses a subtle divider', (
   const toolbar=css.match(/\.main-toolbar \{[^}]*background:\s*var\(--color-toolbar-bg\);[^}]*\}/);
   assert.ok(toolbar);
   assert.doesNotMatch(toolbar[0],/border-bottom/);
-  const feature=css.match(/#advancedModePanel \.resource-tools \{[^}]*\}/);
+  const feature=css.match(/#advancedModePanel \.resource-tools,\s*#simpleModePanel \.resource-tools \{[^}]*\}/);
   assert.ok(feature);
   assert.match(feature[0],/border-bottom:\s*1px solid var\(--color-border\)/);
   assert.match(feature[0],/var\(--color-muted\)\s*2%/);
@@ -825,7 +886,14 @@ test('image title and advanced tools are compact and interactive', () => {
   const title=chrome.match(/\.embedded-image-manager \.image-panel-title \{[^}]*\}/)[0];
   assert.match(title,/height:34px/);
   assert.match(title,/padding:3px 5px 3px 8px/);
-  assert.match(chrome,/\.image-panel-action:hover/);
+  const imagePanelAction=chrome.match(/\.embedded-image-manager \.image-panel-title \.image-panel-action \{[^}]*\}/)[0];
+  const imagePanelActionHover=chrome.match(/\.embedded-image-manager \.image-panel-title \.image-panel-action:hover:not\(:disabled\) \{[^}]*\}/)[0];
+  assert.match(imagePanelAction,/border:0/);
+  assert.match(imagePanelAction,/background:transparent/);
+  assert.match(imagePanelAction,/box-shadow:none/);
+  assert.match(imagePanelActionHover,/border:0/);
+  assert.match(imagePanelActionHover,/background:var\(--surface-subtle\)/);
+  assert.doesNotMatch(imagePanelAction,/(?:font|content):[^;}]*[\u4e00-\u9fff]/);
   const imageSubject=chrome.match(/\.embedded-image-manager \.image-panel-title \.panel-label \{[^}]*\}/)[0];
   const imageSubjectHover=chrome.match(/\.embedded-image-manager \.image-panel-title \.panel-label:hover:not\(:disabled\) \{[^}]*\}/)[0];
   assert.match(imageSubject,/border:1px solid var\(--line-soft\)/);
@@ -836,10 +904,10 @@ test('image title and advanced tools are compact and interactive', () => {
   assert.doesNotMatch(imageSubjectHover,/color:var\(--accent-main\)/);
   assert.match(chrome,/\.embedded-image-manager \.image-panel-title \.panel-label:disabled \{[^}]*color:var\(--text-secondary\)/);
   assert.doesNotMatch(renderer,/imageManagerTitle\.addEventListener/);
-  const tools=css.match(/#advancedModePanel \.resource-tools \{[^}]*\}/)[0];
+  const tools=css.match(/#advancedModePanel \.resource-tools,\s*#simpleModePanel \.resource-tools \{[^}]*\}/)[0];
   assert.match(tools,/border-right:\s*1px solid var\(--color-border\)/);
-  assert.match(tools,/padding:\s*3px 4px/);
-  assert.match(css,/#advancedModePanel \.resource-tools input,#advancedModePanel \.resource-tools select \{[^}]*font-size:11px/);
+  assert.match(tools,/padding:\s*2px 4px/);
+  assert.match(css,/#advancedModePanel \.resource-tools input,#advancedModePanel \.resource-tools select,[\s\S]*#simpleModePanel \.resource-tools input,#simpleModePanel \.resource-tools select \{[^}]*font-size:11px/);
 });
 
 test('dropzone copy and auth checking overlay use the requested presentation', () => {
@@ -970,13 +1038,49 @@ test('dark checkerboard keeps enough contrast to read as transparency', () => {
 });
 
 test('simple tree indents linearly and empty blocks are muted', () => {
-  const css=fs.readFileSync('src/app.css','utf8'), managerCss=fs.readFileSync('src/image-manager.css','utf8');
-  // The markup nests, so a depth-scaled margin compounds into quadratic indentation.
-  assert.doesNotMatch(css,/\.simple-catalog-dir \{[^}]*margin-left:calc\([^}]*var\(--depth/);
-  assert.match(css,/\.simple-catalog-dir \{[^}]*margin-left:7px/);
+  const css=fs.readFileSync('src/app.css','utf8'), chrome=fs.readFileSync('src/chrome.css','utf8'), managerCss=fs.readFileSync('src/image-manager.css','utf8');
+  assert.match(css,/\.simple-tree-row \{[^}]*padding-left:calc\(var\(--depth,0\) \* var\(--tree-indent-size\)\)/);
   assert.match(css,/\.simple-block-list \{[^}]*font-size:12px/);
   assert.match(css,/\.simple-catalog-dir\.is-empty > \.simple-tree-row \.dir-name-static \{[^}]*color:var\(--color-icon-empty\)/);
   assert.match(css,/\.resource-row\.is-active \{[^}]*box-shadow:none/);
+  assert.match(chrome,/--tree-row-height:22px/);
+  assert.match(chrome,/--tree-indent-size:10px/);
+  assert.match(chrome,/--tree-leading-size:16px/);
+  assert.match(chrome,/\.simple-tree-disclosure \{[^}]*border:0[^}]*font-size:0/);
+  assert.match(chrome,/\.simple-tree-disclosure::before \{[^}]*border-right:1\.25px solid currentColor/);
+  assert.match(chrome,/\.catalog-dir > summary \{[^}]*grid-template-columns:var\(--tree-leading-size\)[^}]*padding:[^}]*var\(--depth,0\)[^}]*box-shadow:none/);
+  const resourceRow=chrome.match(/\.resource-row \{[^}]*\}/)[0];
+  assert.match(resourceRow,/grid-template-columns:var\(--tree-leading-size\)/);
+  assert.match(resourceRow,/margin:0/);
+  assert.match(resourceRow,/padding:[^;]*var\(--depth,0\)/);
+  assert.match(resourceRow,/border:0/);
+  assert.match(chrome,/\.resource-row \.resource-icon \{[^}]*width:14px[^}]*height:14px[^}]*justify-self:center/);
+  assert.match(chrome,/\.simple-tree-select \.dir-name-static \{[^}]*font-weight:400/);
+  assert.match(chrome,/\.simple-catalog-dir > \.simple-tree-row \{[^}]*background-color:var\(--surface-main\)[^}]*box-shadow:none/);
+  assert.match(chrome,/\.simple-tree-children::before \{[^}]*top:0[^}]*bottom:0[^}]*left:calc\(\(var\(--depth,0\) \+ 1\) \* var\(--tree-indent-size\) - 1px\)[^}]*background-color:color-mix\(in srgb,var\(--line-strong\) 32%,transparent\)/);
+  assert.match(chrome,/\.simple-tree-children\[hidden\] \{[^}]*display:none/);
+  const simpleRow=chrome.match(/\.simple-tree-row \{[^}]*\}/)[0];
+  assert.doesNotMatch(simpleRow,/background-image/);
+  assert.match(chrome,/\.simple-catalog-dir\.is-active > \.simple-tree-row \{[^}]*background-color:/);
+});
+
+test('quick and advanced workspaces share a stable resource-tree width', () => {
+  const css=fs.readFileSync('src/app.css','utf8');
+  assert.match(css,/\.advanced-workspace,\.simple-workspace \{[^}]*grid-template-columns:minmax\(220px,32%\) minmax\(300px,1fr\)/);
+  assert.match(css,/@media \(max-width:720px\) \{[\s\S]*?\.advanced-workspace,\.simple-workspace \{[^}]*grid-template-columns:1fr/);
+});
+
+test('application surfaces share one corner radius while semantic circles stay round', () => {
+  const files=['src/app.css','src/chrome.css','src/image-manager.css'];
+  const css=files.map((file)=>fs.readFileSync(file,'utf8')).join('\n');
+  const main=fs.readFileSync('src/main.js','utf8');
+  assert.match(css,/--ui-radius:\s*6px/);
+  assert.doesNotMatch(css,/border-radius:\s*(?:3|4|5|7|8|9|10|11|999)px/);
+  assert.match(css,/\.simple-image-clear \{[^}]*border-radius:50%/);
+  assert.match(css,/\.media-floor-create-icon \{[^}]*border-radius:50%/);
+  assert.match(css,/\.image-gallery \.delete-image \{[^}]*border-radius:50%/);
+  assert.match(main,/const button = '[^']*border-radius:6px/);
+  assert.match(main,/card\.style\.cssText='[^']*border-radius:6px/);
 });
 
 test('user-facing messages are intact Chinese, not mojibake or English placeholders', () => {

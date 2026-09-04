@@ -8,6 +8,7 @@ const { mergeFloors, pageInfo, replyCreationResult, rowsFromPayload, updateFloor
 const { formBody } = require('./post-form-domain');
 const { normalizeExternalUrl } = require('./external-link-domain');
 const { topicPinParams } = require('./topic-pin-domain');
+const { extractBoardBannerHref } = require('./board-banner-domain');
 
 const rootDir = path.resolve(__dirname, '..');
 const APP_NAME = 'NGA Banner Editor';
@@ -192,6 +193,7 @@ function installApplicationMenu() {
       submenu: [
         { label: '打开帖子…', accelerator: 'CmdOrCtrl+,', click: () => sendMenuAction('setup-posts') },
         { label: '版头帖', submenu: [
+          { label: '导出帖子代码…', click: () => sendMenuAction('export-post') },
           { label: '重新读取', accelerator: 'CmdOrCtrl+Shift+R', click: () => sendMenuAction('reimport') },
           { label: '发布修改', accelerator: 'CmdOrCtrl+S', click: () => sendMenuAction('publish') },
           { label: '设置置顶…', click: () => sendMenuAction('set-topic-pin') }
@@ -330,7 +332,7 @@ function loginSuccessOverlayScript() {
 const overlay=document.createElement('div');overlay.id='nga-login-success';
 overlay.style.cssText='position:fixed;z-index:2147483647;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.62);color:#fff;font:16px system-ui';
 const card=document.createElement('div');
-card.style.cssText='padding:28px 34px;border-radius:10px;background:#1f2937;text-align:center;box-shadow:0 20px 50px #000';
+card.style.cssText='padding:28px 34px;border-radius:6px;background:#1f2937;text-align:center;box-shadow:0 20px 50px #000';
 card.innerHTML='<strong style="font-size:20px">已登录 NGA</strong><p style="margin:12px 0 20px;color:#d1d5db">可以关闭这个窗口，回到编辑器继续使用。</p>';
 const row=document.createElement('div');row.style.cssText='display:flex;gap:10px;justify-content:center';
 const close=document.createElement('button');close.textContent='关闭窗口';
@@ -440,13 +442,27 @@ function parsePostUrl(input) {
   const fid = toNumber(url.searchParams.get('fid'));
   const stid = toNumber(url.searchParams.get('stid'));
   const actionParam = url.searchParams.get('action');
+  if (pathname.endsWith('/thread.php') && fid && !tid && !pid) {
+    if (url.hostname.toLowerCase() !== new URL(BBS_ORIGIN).hostname) throw new Error('版面地址必须来自 bbs.nga.cn');
+    return { originalUrl: url.toString(), kind: 'board-banner', fid };
+  }
   let action = 'modify';
   if (['modify', 'reply', 'new', 'quote'].includes(actionParam)) action = actionParam;
   else if (pathname.endsWith('thread.php')) action = 'new';
   else if (pathname.endsWith('read.php')) action = 'modify';
   if (action !== 'modify') throw new Error('当前只支持修改已有帖子链接');
   if (!tid && !pid) throw new Error('目标帖子地址需要包含 tid 或 pid');
-  return { originalUrl: url.toString(), action, fid, tid, pid, stid };
+  return { originalUrl: url.toString(), requestedUrl: url.toString(), kind: 'post', action, fid, tid, pid, stid };
+}
+
+async function resolveEditablePostTarget(parsed) {
+  if (!parsed || parsed.kind !== 'board-banner') return parsed;
+  const html = await requestText(getNgaSession(), parsed.originalUrl);
+  const href = extractBoardBannerHref(html);
+  if (!href) throw new Error('该版面当前没有可编辑的版头帖');
+  const resolved = parsePostUrl(new URL(href, BBS_ORIGIN + '/').toString());
+  if (resolved.kind !== 'post') throw new Error('该版面当前没有可编辑的版头帖');
+  return { ...resolved, requestedUrl: parsed.originalUrl, boardFid: parsed.fid };
 }
 
 function formatNgaValue(value) {
@@ -672,6 +688,7 @@ async function getPostContext(parsed, options = {}) {
   const originalContent = decodeNgaEditText(data.content);
   const context = {
     originalUrl: parsed.originalUrl,
+    requestedUrl: parsed.requestedUrl || parsed.originalUrl,
     action: data.action || parsed.action,
     fid: Number(data.fid || (data.__T && data.__T.fid) || (data.__F && data.__F.fid) || parsed.fid || 0),
     tid: Number(data.tid || parsed.tid || 0),
@@ -747,6 +764,7 @@ async function waitForSaveCooldown(trace) {
 }
 
 async function openEditablePostContext(parsed, options = {}, gate = {}) {
+  parsed = await resolveEditablePostTarget(parsed);
   const trace = ++saveTraceSequence;
   let rateLimitRetries = 0;
   while (true) {
@@ -787,7 +805,7 @@ async function refreshPostContext(context, trace, reason) {
   // carried over explicitly. Without it every refresh silently drops originalUrl and the status
   // bar ends up naming a post it thinks was never imported.
   const refreshed = await openEditablePostContext(
-    { action: 'modify', fid: oldFid || undefined, tid: context.tid, pid: context.pid, originalUrl: context.originalUrl },
+    { action: 'modify', fid: oldFid || undefined, tid: context.tid, pid: context.pid, originalUrl: context.originalUrl, requestedUrl: context.requestedUrl || context.originalUrl },
     { manageImages: Boolean(context.manageImages) }
   );
   saveLog(trace, 'context-refresh-complete', { reason, tid: refreshed.tid, pid: refreshed.pid, oldFid, newFid: refreshed.fid });
@@ -906,7 +924,7 @@ function mediaState() {
   const images = scanManagedImages(imagePostContext.content);
   const attachments = imagePostContext.attachments || attachmentState(imagePostContext.attachs, imagePostContext.attachmentsValue, imagePostContext.attachmentsCheckValue);
   const view = buildMediaView(images, attachments.items);
-  return { images: view.images, attachments: { ...attachments, items: view.attachments }, content: imagePostContext.content, context: { originalUrl: imagePostContext.originalUrl, tid: imagePostContext.tid, pid: imagePostContext.pid, subject: imagePostContext.subject, threadSubject: imagePostContext.threadSubject, lou: imagePostContext.lou }, floors: mediaFloorCache };
+  return { images: view.images, attachments: { ...attachments, items: view.attachments }, content: imagePostContext.content, context: { originalUrl: imagePostContext.originalUrl, requestedUrl: imagePostContext.requestedUrl || imagePostContext.originalUrl, tid: imagePostContext.tid, pid: imagePostContext.pid, subject: imagePostContext.subject, threadSubject: imagePostContext.threadSubject, lou: imagePostContext.lou }, floors: mediaFloorCache };
 }
 
 function floorEditabilityKey(tid, pid) {
@@ -1170,7 +1188,7 @@ async function refreshMainPostAttachments() {
   if (!mainPostContext) throw new Error('\u8bf7\u5148\u5bfc\u5165\u7248\u5934\u5e16\u5b50');
   const previousContent = mainPostContext.content;
   const refreshed = await openEditablePostContext(
-    { action: 'modify', fid: mainPostContext.fid, tid: mainPostContext.tid, pid: mainPostContext.pid, originalUrl: mainPostContext.originalUrl },
+    { action: 'modify', fid: mainPostContext.fid, tid: mainPostContext.tid, pid: mainPostContext.pid, originalUrl: mainPostContext.originalUrl, requestedUrl: mainPostContext.requestedUrl || mainPostContext.originalUrl },
     { manageImages: false }
   );
   mainPostContext = { ...refreshed, content: previousContent };
@@ -1454,7 +1472,7 @@ async function reconcileImageContext(reason, options = {}) {
   const previousContent = imagePostContext.content;
   const previousDirty = imagePostDirty;
   const refreshed = await openEditablePostContext(
-    { action: 'modify', fid: imagePostContext.fid, tid: imagePostContext.tid, pid: imagePostContext.pid, originalUrl: imagePostContext.originalUrl },
+    { action: 'modify', fid: imagePostContext.fid, tid: imagePostContext.tid, pid: imagePostContext.pid, originalUrl: imagePostContext.originalUrl, requestedUrl: imagePostContext.requestedUrl || imagePostContext.originalUrl },
     { manageImages: false }
   );
   const merged = mergeAttachmentImages(previousDirty ? previousContent : refreshed.content, refreshed.attachments.items);
@@ -1479,6 +1497,20 @@ ipcMain.handle('app:paths', async () => {
 });
 ipcMain.handle('app:open-external', async (_event, href) => openExternalUrl(href));
 ipcMain.on('app:context-menu', showContextMenu);
+ipcMain.handle('post:export', async (_event, payload = {}) => {
+  const content = String(payload.content == null ? '' : payload.content);
+  const subject = String(payload.subject || '').trim();
+  const fallback = 'nga-post-' + (Number(payload.tid) || 0) + '-' + (Number(payload.pid) || 0);
+  const base = (subject || fallback).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/[. ]+$/g, '').slice(0, 100) || fallback;
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: '导出帖子代码到本地',
+    defaultPath: base + '.bbcode',
+    filters: [{ name: 'BBCode', extensions: ['bbcode'] }, { name: '文本文件', extensions: ['txt'] }]
+  });
+  if (result.canceled || !result.filePath) return { exported: false, canceled: true };
+  await fs.writeFile(result.filePath, content, 'utf8');
+  return { exported: true, filePath: result.filePath };
+});
 
 ipcMain.handle('auth:open-login', async () => openLoginWindow());
 // Deciding whether to show the login gate is worth a round trip; a stale cookie must not let the
@@ -1486,11 +1518,14 @@ ipcMain.handle('auth:open-login', async () => openLoginWindow());
 ipcMain.handle('auth:status', async () => ({ loggedIn: await verifySignedIn() }));
 ipcMain.handle('post-save:cooldown-state', async () => cooldownState());
 ipcMain.handle('image:open', async () => openImageWindow());
-ipcMain.handle('post:inspect', async (_event, postUrl) => {
+ipcMain.handle('post:inspect', async (_event, postUrl, kind) => {
   await requireNgaAuth();
-  const context = await openEditablePostContext(parsePostUrl(postUrl));
+  const parsed = parsePostUrl(postUrl);
+  if (kind === 'image' && parsed.kind === 'board-banner') throw new Error('图片资源帖需要填写具体帖子地址');
+  const context = await openEditablePostContext(parsed);
   return {
     originalUrl: context.originalUrl,
+    requestedUrl: context.requestedUrl,
     tid: context.tid,
     pid: context.pid,
     subject: context.subject,
@@ -1539,6 +1574,8 @@ ipcMain.handle('post:unload', async () => {
 });
 ipcMain.handle('media:load-post', async (_event, postUrl) => {
   await requireNgaAuth();
+  const parsedPostUrl = parsePostUrl(postUrl);
+  if (parsedPostUrl.kind === 'board-banner') throw new Error('图片资源帖需要填写具体帖子地址');
   const requestVersion = ++imagePostLoadVersion;
   return enqueueImageMutation('load-post', async () => {
     try {
@@ -1553,7 +1590,7 @@ ipcMain.handle('media:load-post', async (_event, postUrl) => {
       await withTimeout(() => flushPendingImagePost('reload'));
       if (requestVersion !== imagePostLoadVersion) throw new Error('图片资源帖加载已被更新的请求取代');
       const context = await openEditablePostContext(
-        parsePostUrl(postUrl),
+        parsedPostUrl,
         { manageImages: true },
         { phase: 'load-post', notify: true }
       );

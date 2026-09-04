@@ -27,23 +27,25 @@
           </div>
         </div>
         <div class="toolbar-actions">
-          <button id="changePost" class="post-context-action" type="button"><i data-lucide="folder-open" aria-hidden="true"></i><span id="changePostLabel">打开帖子</span></button>
+          <button id="changePost" class="post-context-action" type="button" title="打开帖子"><i data-lucide="folder-open" aria-hidden="true"></i><span id="changePostLabel">打开帖子</span></button>
+          <button id="exportPost" class="banner-action toolbar-icon-action" type="button" title="导出帖子代码到本地" aria-label="导出帖子" disabled><i data-lucide="download" aria-hidden="true"></i></button>
+          <button id="openBannerExternal" class="banner-action toolbar-icon-action" type="button" title="在浏览器中打开" aria-label="在浏览器中打开" disabled><i data-lucide="external-link" aria-hidden="true"></i></button>
           <div id="bannerSubjectControl" class="banner-subject-control">
             <button id="bannerSubjectDisplay" class="banner-subject-display" type="button" disabled aria-disabled="true"><span id="bannerSubjectText">未打开版头帖</span></button>
             <input id="bannerSubjectInput" class="banner-subject-input" type="text" maxlength="100" aria-label="版头帖标题" placeholder="版头帖标题" autocomplete="off" hidden>
           </div>
-          <button id="reimportPost" class="banner-action" type="button" disabled><i data-lucide="refresh-cw" aria-hidden="true"></i><span>重新读取</span></button>
-          <button id="savePost" class="banner-action" type="button" disabled><i data-lucide="send" aria-hidden="true"></i><span id="savePostLabel">&#21457;&#24067;&#20462;&#25913;</span></button>
+          <button id="reimportPost" class="banner-action toolbar-icon-action" type="button" title="重新读取帖子" aria-label="重新读取" disabled><i data-lucide="refresh-cw" aria-hidden="true"></i></button>
+          <button id="savePost" class="banner-action" type="button" title="发布修改" disabled><i data-lucide="send" aria-hidden="true"></i><span id="savePostLabel">&#21457;&#24067;&#20462;&#25913;</span></button>
           <button id="setTopicPin" class="banner-action" type="button" title="设置置顶" disabled><i data-lucide="arrow-up-to-line" aria-hidden="true"></i><span>设置置顶</span></button>
         </div>
       </header>
       <section class="editor-pane">
         <section id="codeModePanel" class="editor-mode-panel" role="tabpanel" aria-labelledby="codeModeTab" hidden><div class="source-editor"><div id="source" aria-label="BBCode 源码编辑器"></div></div></section>
         <section id="simpleModePanel" class="editor-mode-panel" role="tabpanel" aria-labelledby="simpleModeTab">
-          <section class="resource-panel"><div class="simple-workspace"><nav id="simpleBlockList" class="resource-list simple-block-list" aria-label="&#31616;&#26131;&#21306;&#22359;"></nav><aside id="simpleInspector" class="resource-inspector simple-inspector"><div class="resource-inspector-empty">&#20174;&#24038;&#20391;&#36873;&#25321;&#21306;&#22359;&#20197;&#32534;&#36753;</div></aside></div></section>
+          <section class="resource-panel"><div class="simple-workspace"><div class="simple-tree"><div class="resource-tools simple-resource-tools" id="simpleResourceTools"><input id="simpleResourceSearch" type="search" placeholder="搜索" aria-label="搜索"><select id="simpleResourceTypeFilter" aria-label="资源类型"><option value="all">全部类型</option><option value="image">图片</option><option value="url">URL</option><option value="text">文本</option><option value="attr">属性</option></select><select id="simpleResourceSort" aria-label="快速模式排序"><option value="default">默认排序</option><option value="name-asc">名称升序</option><option value="name-desc">名称降序</option></select></div><nav id="simpleBlockList" class="resource-list simple-block-list" aria-label="&#31616;&#26131;&#21306;&#22359;"></nav></div><aside id="simpleInspector" class="resource-inspector simple-inspector"><div class="resource-inspector-empty">&#20174;&#24038;&#20391;&#36873;&#25321;&#21306;&#22359;&#20197;&#32534;&#36753;</div></aside></div></section>
         </section>
         <section id="advancedModePanel" class="editor-mode-panel" role="tabpanel" aria-labelledby="advancedModeTab" hidden>
-          <section class="resource-panel"><div class="advanced-workspace"><div class="advanced-tree"><div class="resource-tools" id="resourceTools" hidden><div class="resource-tools-search"><input id="resourceSearch" type="search" placeholder="&#25628;&#32034;&#36164;&#28304;" aria-label="&#25628;&#32034;&#36164;&#28304;"></div><div class="resource-tools-options"><select id="resourceTypeFilter" aria-label="&#36164;&#28304;&#31867;&#22411;"><option value="all">&#20840;&#37096;&#31867;&#22411;</option><option value="image">&#22270;&#29255;</option><option value="url">URL</option><option value="text">&#25991;&#26412;</option><option value="attr">&#23646;&#24615;</option></select><select id="resourceSort" aria-label="&#25490;&#24207;"><option value="default">&#40664;&#35748;&#25490;&#24207;</option><option value="name-asc">&#21517;&#31216;&#21319;&#24207;</option><option value="name-desc">&#21517;&#31216;&#38477;&#24207;</option></select></div></div><nav id="resourceList" class="resource-list" aria-label="&#36164;&#28304;&#26641;"></nav></div><aside id="resourceInspector" class="resource-inspector"><div class="resource-inspector-empty">&#20174;&#24038;&#20391;&#36873;&#25321;&#36164;&#28304;&#20197;&#32534;&#36753;</div></aside></div></section>
+          <section class="resource-panel"><div class="advanced-workspace"><div class="advanced-tree"><div class="resource-tools" id="resourceTools" hidden><input id="resourceSearch" type="search" placeholder="搜索" aria-label="搜索"><select id="resourceTypeFilter" aria-label="资源类型"><option value="all">全部类型</option><option value="image">图片</option><option value="url">URL</option><option value="text">文本</option><option value="attr">属性</option></select><select id="resourceSort" aria-label="排序"><option value="default">默认排序</option><option value="name-asc">名称升序</option><option value="name-desc">名称降序</option></select></div><nav id="resourceList" class="resource-list" aria-label="&#36164;&#28304;&#26641;"></nav></div><aside id="resourceInspector" class="resource-inspector"><div class="resource-inspector-empty">&#20174;&#24038;&#20391;&#36873;&#25321;&#36164;&#28304;&#20197;&#32534;&#36753;</div></aside></div></section>
         </section>
       </section>
       <div id="workbenchSeparator" class="workbench-separator adjustable-separator" role="separator" aria-label="调整编辑区域与图片资源管理器大小" aria-orientation="vertical" tabindex="0"><span class="separator-grip" aria-hidden="true"></span></div>
@@ -52,6 +54,7 @@
           <div class="image-panel-context">
             <span class="image-panel-kind">图片资源帖</span>
             <button id="imageManagerChange" class="image-panel-action image-panel-icon-action" type="button" title="打开帖子" aria-label="打开帖子"><i data-lucide="folder-open" aria-hidden="true"></i></button>
+            <button id="openImageExternal" class="image-panel-action image-panel-icon-action" type="button" title="在浏览器中打开" aria-label="在浏览器中打开" disabled><i data-lucide="external-link" aria-hidden="true"></i></button>
             <div id="imageSubjectControl" class="image-subject-control">
               <button id="imageManagerTitle" class="panel-label image-subject-display" type="button" disabled aria-disabled="true" data-tooltip-kind="path"><span id="imageSubjectText">未设置</span></button>
               <input id="imageSubjectInput" class="image-subject-input" type="text" maxlength="100" aria-label="图片资源帖当前楼层标题" placeholder="帖子标题" autocomplete="off" hidden>
@@ -108,11 +111,16 @@
   <section id="loginGate" class="login-gate is-checking" role="dialog" aria-modal="true" aria-busy="true" aria-labelledby="loginGateTitle"><div class="login-gate-card"><div class="login-gate-icon">NGA</div><h1 id="loginGateTitle">正在启动应用</h1><p id="loginGateMessage">正在检查 NGA 登录状态并初始化编辑器…</p><button id="loginGateButton" type="button" hidden>登录 NGA</button></div></section>
   <section id="postSetupGate" class="login-gate post-setup-gate" role="dialog" aria-modal="true" aria-labelledby="postSetupTitle" hidden>
     <form id="postSetupForm" class="login-gate-card post-setup-card" novalidate>
+      <aside class="saved-posts-pane" aria-label="常用帖子">
+        <div id="savedPostsList" class="saved-posts-list"></div>
+        <button id="savedPostAdd" class="saved-post-add" type="button" title="保存新的常用帖子" aria-label="保存新的常用帖子"><i data-lucide="plus" aria-hidden="true"></i></button>
+      </aside>
+      <div class="post-setup-main">
       <h1 id="postSetupTitle">打开帖子</h1>
       <label class="post-setup-field">
         <span class="post-setup-label">版头帖地址 <em>必填</em></span>
-        <input id="postSetupBannerUrl" type="text" required placeholder="主题帖：read.php?tid=...；回复帖：read.php?tid=...&amp;pid=..." autocomplete="off">
-        <span class="post-setup-hint">这是要编辑和发布的版头所在帖子，可以填写主题帖或回复帖地址。</span>
+        <input id="postSetupBannerUrl" type="text" required placeholder="版面：thread.php?fid=...；帖子：read.php?tid=..." autocomplete="off">
+        <span class="post-setup-hint">这是要编辑和发布的版头，可填写版面、主题帖或回复帖地址。</span>
         <span id="postSetupBannerStatus" class="post-setup-status" aria-live="polite" hidden></span>
       </label>
       <label class="post-setup-field">
@@ -125,6 +133,17 @@
         <button id="postSetupSubmit" class="dialog-primary" type="submit">打开帖子</button>
         <button id="postSetupCancel" class="dialog-secondary" type="button" hidden>取消</button>
       </div>
+      </div>
+    </form>
+  </section>
+  <section id="savedPostDialog" class="login-gate saved-post-dialog" role="dialog" aria-modal="true" aria-labelledby="savedPostDialogTitle" hidden>
+    <form id="savedPostForm" class="login-gate-card saved-post-card" novalidate>
+      <h1 id="savedPostDialogTitle">保存常用帖子</h1>
+      <label class="post-setup-field"><span class="post-setup-label">标题 <em>必填</em></span><input id="savedPostTitle" type="text" maxlength="40" required autocomplete="off"></label>
+      <label class="post-setup-field"><span class="post-setup-label">版头帖地址 <em>必填</em></span><input id="savedPostBannerUrl" type="text" required autocomplete="off"></label>
+      <label class="post-setup-field"><span class="post-setup-label">图片帖地址 <em>选填</em></span><input id="savedPostImageUrl" type="text" autocomplete="off"></label>
+      <span id="savedPostError" class="post-setup-status" aria-live="polite" hidden></span>
+      <div class="post-setup-actions"><button class="dialog-primary" type="submit">保存</button><button id="savedPostCancel" class="dialog-secondary" type="button">取消</button></div>
     </form>
   </section>
   <section id="topicPinDialog" class="login-gate topic-pin-dialog" role="dialog" aria-modal="true" aria-labelledby="topicPinTitle" hidden>

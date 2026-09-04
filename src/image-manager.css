@@ -1,6 +1,6 @@
 .embedded-image-manager { --im-muted:var(--color-muted); --im-border:var(--color-border); --im-panel:var(--color-control-bg); --im-error:var(--color-error); color:var(--color-text); font:12px system-ui,-apple-system,"Segoe UI",sans-serif; }
 .embedded-image-manager * { box-sizing:border-box; }
-.embedded-image-manager input,.embedded-image-manager button { min-height:30px; border:1px solid var(--im-border); border-radius:6px; background:var(--color-input-bg); color:var(--color-text); }
+.embedded-image-manager input,.embedded-image-manager button { min-height:30px; border:1px solid var(--im-border); border-radius:var(--ui-radius); background:var(--color-input-bg); color:var(--color-text); }
 .embedded-image-manager input { padding:4px 9px; }
 .embedded-image-manager button { padding:4px 10px; cursor:pointer; }
 .embedded-image-manager button:disabled,.embedded-image-manager input:disabled { cursor:not-allowed; opacity:.45; }
@@ -11,7 +11,7 @@
 .image-gallery .preview { position:relative; display:flex; align-items:center; justify-content:center; height:112px; }
 /* flex:none keeps the element box equal to the painted picture; letting the image shrink as a
    flex item would letterbox it and paint the checkerboard beyond the thumbnail. */
-.image-gallery .preview img { display:block; flex:none; width:auto; height:auto; max-width:100%; max-height:100%; border-radius:5px; background:var(--checkerboard); }
+.image-gallery .preview img { display:block; flex:none; width:auto; height:auto; max-width:100%; max-height:100%; border-radius:var(--ui-radius); background:var(--checkerboard); }
 .image-gallery .delete-image { --icon-cross-size:9px; --icon-cross-thickness:1.5px; position:absolute; z-index:2; top:4px; right:4px; width:24px; min-width:24px; height:24px; min-height:24px; padding:0; border:1px solid #ef4444; border-radius:50%; background:#ffffffdd; color:#dc2626; }
 .image-gallery .delete-image:hover,.image-gallery .delete-image:focus-visible { border-color:#dc2626; background:#dc2626; color:#fff; }
 .image-gallery .card input { width:100%; }
@@ -30,10 +30,10 @@
 @media (prefers-color-scheme:dark) { .image-gallery .delete-image { background:#111827dd; color:#f87171; } .image-gallery .delete-image:hover,.image-gallery .delete-image:focus-visible { background:#dc2626; color:#fff; } }
 
 .image-gallery { gap:7px; padding:7px; }
-.image-gallery .card { gap:6px; padding:6px; border-color:var(--line-soft,var(--im-border)); border-radius:5px; background:var(--surface-main,var(--im-panel)); box-shadow:none; content-visibility:auto; contain-intrinsic-size:180px 158px; }
-.image-gallery .preview { height:116px; overflow:hidden; border-radius:4px; background:color-mix(in srgb,var(--surface-subtle,var(--im-panel)) 78%,transparent); }
-.image-gallery .preview img { border-radius:4px; }
-.image-gallery .card input { height:28px; min-height:28px; padding:3px 7px; border-color:var(--line-strong,var(--im-border)); border-radius:4px; background:var(--surface-main,var(--color-input-bg)); }
+.image-gallery .card { gap:6px; padding:6px; border-color:var(--line-soft,var(--im-border)); border-radius:var(--ui-radius); background:var(--surface-main,var(--im-panel)); box-shadow:none; content-visibility:auto; contain-intrinsic-size:180px 158px; }
+.image-gallery .preview { height:116px; overflow:hidden; border-radius:var(--ui-radius); background:color-mix(in srgb,var(--surface-subtle,var(--im-panel)) 78%,transparent); }
+.image-gallery .preview img { border-radius:var(--ui-radius); }
+.image-gallery .card input { height:28px; min-height:28px; padding:3px 7px; border-color:var(--line-strong,var(--im-border)); border-radius:var(--ui-radius); background:var(--surface-main,var(--color-input-bg)); }
 .image-gallery.locked .card { opacity:.58; }
 
 .embedded-image-manager :where(button,input):focus:not(:focus-visible) { outline:none!important; box-shadow:none!important; }
