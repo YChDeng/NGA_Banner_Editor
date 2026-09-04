@@ -856,13 +856,13 @@ test('adjustable separators use a thick gray track and centred white dots', () =
 
 test('quick advanced code title and the application menu share one workspace history', () => {
   const renderer=fs.readFileSync('src/renderer.js','utf8');
-  const main=fs.readFileSync('src/main.js','utf8');
+  const menu=fs.readFileSync('src/desktop-menu.js','utf8');
   const routing=renderer.match(/function initBbcodeUndoRouting\(\) \{[\s\S]*?\n  \}/)[0];
   assert.match(routing,/!editorPane\.contains\(event\.target\)/);
   assert.doesNotMatch(routing,/!advancedModePanel\.contains/);
   assert.match(routing,/restoreWorkspaceHistory\(direction/);
-  assert.match(main,/sendMenuAction\('editor-undo'\)/);
-  assert.match(main,/sendMenuAction\('editor-redo'\)/);
+  assert.match(menu,/sendAction\('editor-undo'\)/);
+  assert.match(menu,/sendAction\('editor-redo'\)/);
   assert.match(renderer,/action === 'editor-undo'[\s\S]*restoreWorkspaceHistory\('undo'/);
   assert.match(renderer,/action === 'editor-redo'[\s\S]*restoreWorkspaceHistory\('redo'/);
 });
@@ -911,12 +911,13 @@ test('dropzone copy and auth checking overlay use the requested presentation', (
 
 test('native application menu exposes editor actions on every desktop platform', () => {
   const main=fs.readFileSync('src/main.js','utf8');
+  const menu=fs.readFileSync('src/desktop-menu.js','utf8');
   const preload=fs.readFileSync('src/preload.js','utf8');
   const renderer=fs.readFileSync('src/renderer.js','utf8');
   assert.match(main,/function installApplicationMenu\(\)/);
-  assert.match(main,/Menu\.setApplicationMenu\(Menu\.buildFromTemplate\(template\)\)/);
-  for (const action of ['setup-posts','reimport','publish','mode-simple','mode-advanced','mode-code']) assert.match(main,new RegExp("sendMenuAction\\('"+action+"'\\)"));
-  assert.match(main,/process\.platform === 'darwin'/);
+  assert.match(menu,/Menu\.setApplicationMenu\(Menu\.buildFromTemplate\(buildApplicationTemplate\(\)\)\)/);
+  for (const action of ['setup-posts','reimport','publish','mode-simple','mode-advanced','mode-code']) assert.match(menu,new RegExp("sendAction\\('"+action+"'\\)"));
+  assert.match(menu,/platform === 'darwin'/);
   const ready=main.slice(main.indexOf('app.whenReady().then'));
   assert.ok(ready.indexOf('installApplicationMenu();') < ready.indexOf('createWindow();'));
   assert.match(preload,/onMenuAction: \(callback\) => ipcRenderer\.on\('app:menu-action'/);
@@ -924,11 +925,11 @@ test('native application menu exposes editor actions on every desktop platform',
 });
 
 test('file menu groups banner and image post actions by context', () => {
-  const main=fs.readFileSync('src/main.js','utf8');
+  const menu=fs.readFileSync('src/desktop-menu.js','utf8');
   const renderer=fs.readFileSync('src/renderer.js','utf8');
   const manager=fs.readFileSync('src/image-manager.js','utf8');
-  assert.match(main,/label: '版头帖', submenu: \[[\s\S]*?sendMenuAction\('reimport'\)[\s\S]*?sendMenuAction\('publish'\)[\s\S]*?sendMenuAction\('set-topic-pin'\)/);
-  assert.match(main,/label: '图片资源帖', submenu: \[[\s\S]*?sendMenuAction\('reload-media'\)[\s\S]*?sendMenuAction\('create-media-floor'\)/);
+  assert.match(menu,/label: '版头帖', submenu: \[[\s\S]*?sendAction\('reimport'\)[\s\S]*?sendAction\('publish'\)[\s\S]*?sendAction\('set-topic-pin'\)/);
+  assert.match(menu,/label: '图片资源帖', submenu: \[[\s\S]*?sendAction\('reload-media'\)[\s\S]*?sendAction\('create-media-floor'\)/);
   assert.match(renderer,/action === 'reload-media'[\s\S]*?appEvents\.emit\('refresh-media-post'/);
   assert.match(renderer,/action === 'set-topic-pin'[\s\S]*?setTopicPinButton\.click\(\)/);
   assert.match(manager,/appEvents\.on\('refresh-media-post'[\s\S]*?loadPost\(postUrl\.value\.trim\(\)\)/);
@@ -1331,7 +1332,7 @@ test('new floor replies use the fixed body and preserve partial success', () => 
   assert.match(manager,/confirm\('将发布一个新回复。'\)/);
   assert.doesNotMatch(manager,/新楼层会永久保留|正文为/);
   assert.match(manager,/api\.createMediaFloor\(\)/);
-  assert.match(main,/sendMenuAction\('create-media-floor'\)/);
+  assert.match(fs.readFileSync('src/desktop-menu.js','utf8'),/sendAction\('create-media-floor'\)/);
 });
 
 test('publish uses the submitted snapshot as baseline and exposes operation feedback', () => {
@@ -1491,10 +1492,10 @@ test('empty resource tips are explicit and toolbar tips use vertical placement',
 });
 
 test('Windows top-level native menus receive additional label spacing', () => {
-  const main=fs.readFileSync('src/main.js','utf8');
-  assert.match(main,/function topLevelMenuLabel\(label\)/);
-  assert.match(main,/process\.platform === 'win32' \? '\\u2002' \+ label \+ '\\u2002'/);
-  for(const label of ['文件','编辑','视图','窗口','帮助']) assert.match(main,new RegExp("label: topLevelMenuLabel\\('"+label+"'\\)"));
+  const menu=fs.readFileSync('src/desktop-menu.js','utf8');
+  assert.match(menu,/function topLevelLabel\(label\)/);
+  assert.match(menu,/platform === 'win32' \? '\\u2002' \+ label \+ '\\u2002'/);
+  for(const label of ['文件','编辑','视图','窗口','帮助']) assert.match(menu,new RegExp("label: topLevelLabel\\('"+label+"'\\)"));
 });
 
 test('image subjects save immediately and synchronize with banner subject drafts', () => {
@@ -1537,7 +1538,7 @@ test('editable post contexts share cooldown waiting and retry code 39 once', () 
 });
 
 test('post terminology uses 帖 while preserving the clipboard word 粘贴', () => {
-  const sources=['src/index.html','src/renderer.js','src/image-manager.js','src/main.js'].map((file)=>fs.readFileSync(file,'utf8')).join('\n');
+  const sources=['src/index.html','src/renderer.js','src/image-manager.js','src/main.js','src/desktop-menu.js'].map((file)=>fs.readFileSync(file,'utf8')).join('\n');
   assert.doesNotMatch(sources,/打开或更换帖子|更换帖子|重新导入|版头贴|图片贴|主题贴|回复贴|置顶贴/);
   assert.match(sources,/粘贴/);
 });
@@ -1616,9 +1617,10 @@ test('code and native context menus use explicit editing command paths', () => {
   const renderer=fs.readFileSync('src/renderer.js','utf8');
   const adapter=fs.readFileSync('src/editor-adapter.js','utf8');
   assert.doesNotMatch(main,/document\.elementFromPoint/);
-  assert.match(main,/ipcMain\.on\('app:context-menu', showContextMenu\)/);
-  assert.match(main,/contents\[command\]\(\)/);
-  assert.match(main,/sendMenuAction\('editor-' \+ action\)/);
+  const menu=fs.readFileSync('src/desktop-menu.js','utf8');
+  assert.match(main,/ipcMain\.on\('app:context-menu', desktopMenu\.showContextMenu\)/);
+  assert.match(menu,/contents\[command\]\(\)/);
+  assert.match(menu,/sendAction\('editor-' \+ action\)/);
   assert.match(preload,/showContextMenu: \(payload\) => ipcRenderer\.send\('app:context-menu', payload\)/);
   assert.match(preload,/clipboard, contextBridge, ipcRenderer/);
   assert.match(preload,/readClipboardText: \(\) => clipboard\.readText\(\)/);

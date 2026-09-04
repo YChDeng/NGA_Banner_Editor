@@ -19,12 +19,12 @@ test('external links reject empty and privileged schemes', () => {
 test('preview delegates nested anchors while preserving javascript controls', () => {
   const shim = fs.readFileSync('src/nga-shim.js', 'utf8');
   const preload = fs.readFileSync('src/preload.js', 'utf8');
-  const main = fs.readFileSync('src/main.js', 'utf8');
+  const mainWindow = fs.readFileSync('src/main-window.js', 'utf8');
   assert.match(shim, /event\.target instanceof Element \? event\.target\.closest\('a'\)/);
   assert.match(shim, /target\.closest\('#preview'\)/);
   assert.match(shim, /\^javascript:\/i/);
   assert.match(shim, /bbcodePreview\.openExternal\(href\)/);
   assert.match(preload, /openExternal: \(href\) => ipcRenderer\.invoke\('app:open-external', href\)/);
-  assert.match(main, /setWindowOpenHandler/);
-  assert.match(main, /will-navigate/);
+  assert.match(mainWindow, /setWindowOpenHandler/);
+  assert.match(mainWindow, /will-navigate/);
 });

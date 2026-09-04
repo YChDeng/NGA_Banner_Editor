@@ -9,6 +9,8 @@ const { topicPinParams } = require('./topic-pin-domain');
 const { extractBoardBannerHref } = require('./board-banner-domain');
 const { createNgaClient, decodeNgaEditText, formatNgaValue, isAuthenticationRejection, parseNgaPayload, parsePostUrl } = require('./nga-client');
 const { createSaveCoordinator, retryDelay } = require('./save-coordinator');
+const { createDesktopMenu } = require('./desktop-menu');
+const { createMainApplicationWindow } = require('./main-window');
 
 const rootDir = path.resolve(__dirname, '..');
 const APP_NAME = 'NGA Banner Editor';
@@ -33,6 +35,14 @@ let imageMutationQueue = Promise.resolve();
 const DEFAULT_POST_SAVE_COOLDOWN_MS = 3000;
 const IMAGE_OPERATION_TIMEOUT_MS = 60000;
 const IMAGE_UPLOAD_TIMEOUT_PER_FILE_MS = 30000;
+
+const desktopMenu = createDesktopMenu({
+  Menu,
+  dialog,
+  appName: APP_NAME,
+  platform: process.platform,
+  getMainWindow: () => mainWindow
+});
 
 app.setName(APP_NAME);
 if (!app.isPackaged && process.env.NGA_E2E === '1' && process.env.NGA_E2E_USER_DATA) {
@@ -112,37 +122,21 @@ function createWindow() {
   const preloadPath = !app.isPackaged && process.env.NGA_E2E === '1'
     ? path.join(rootDir, 'tests', 'e2e', 'fixture-preload.js')
     : path.join(__dirname, 'preload.js');
-  mainWindow = new BrowserWindow({
-    width: 1400,
-    height: 900,
-    minWidth: 960,
-    minHeight: 640,
+  mainWindow = createMainApplicationWindow({
+    BrowserWindow,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#17191c' : '#f5e8cb',
-    webPreferences: {
-      preload: preloadPath,
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: false,
-      session: getNgaSession()
-    }
-  });
-
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    void openExternalUrl(url);
-    return { action: 'deny' };
-  });
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (url === MAIN_DOCUMENT_URL) return;
-    event.preventDefault();
-    void openExternalUrl(url);
-  });
-
-  mainWindow.loadFile(path.join(__dirname, 'index.html'));
-  mainWindow.on('close', (event) => {
-    if (!app.isPackaged && process.env.NGA_E2E === '1') return;
-    if (allowMainWindowClose) return;
-    event.preventDefault();
-    closeMainWindowSafely().catch((error) => { console.error('[nga-main-close]', error); allowMainWindowClose = true; if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close(); });
+    documentPath: path.join(__dirname, 'index.html'),
+    documentUrl: MAIN_DOCUMENT_URL,
+    isE2E: () => !app.isPackaged && process.env.NGA_E2E === '1',
+    canClose: () => allowMainWindowClose,
+    onCloseRequested: () => closeMainWindowSafely().catch((error) => {
+      console.error('[nga-main-close]', error);
+      allowMainWindowClose = true;
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+    }),
+    onOpenExternal: openExternalUrl,
+    preloadPath,
+    session: getNgaSession()
   });
 }
 
@@ -153,125 +147,12 @@ async function openExternalUrl(input) {
   return { opened: true };
 }
 
-function runNativeEditCommand(command) {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  const contents = mainWindow.webContents;
-  if (contents.isDestroyed() || typeof contents[command] !== 'function') return;
-  contents.focus();
-  contents[command]();
-}
-
-function showContextMenu(event, payload = {}) {
-  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
-  const kind = payload.kind === 'editor' ? 'editor' : payload.kind === 'native' ? 'native' : '';
-  if (!kind) return;
-  const flags = payload.flags && typeof payload.flags === 'object' ? payload.flags : {};
-  const editorAction = (action) => () => sendMenuAction('editor-' + action);
-  const nativeAction = (action) => () => runNativeEditCommand(action === 'select-all' ? 'selectAll' : action);
-  const action = kind === 'editor' ? editorAction : nativeAction;
-  const template = [
-    { label: '撤销', enabled: flags.canUndo !== false, click: action('undo') },
-    { label: '重做', enabled: flags.canRedo !== false, click: action('redo') },
-    { type: 'separator' },
-    { label: '剪切', enabled: flags.canCut !== false, click: action('cut') },
-    { label: '复制', enabled: flags.canCopy !== false, click: action('copy') },
-    { label: '粘贴', enabled: flags.canPaste !== false, click: action('paste') },
-    { type: 'separator' },
-    { label: '全选', enabled: flags.canSelectAll !== false, click: action('select-all') }
-  ];
-  const popup = { window: mainWindow };
-  if (Number.isFinite(payload.x)) popup.x = Math.max(0, Math.trunc(payload.x));
-  if (Number.isFinite(payload.y)) popup.y = Math.max(0, Math.trunc(payload.y));
-  Menu.buildFromTemplate(template).popup(popup);
-}
-
 function sendMenuAction(action) {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.webContents.send('app:menu-action', action);
-}
-
-function topLevelMenuLabel(label) {
-  return process.platform === 'win32' ? '\u2002' + label + '\u2002' : label;
+  desktopMenu.sendAction(action);
 }
 
 function installApplicationMenu() {
-  const isMac = process.platform === 'darwin';
-  const template = [
-    ...(isMac ? [{
-      label: APP_NAME,
-      submenu: [
-        { role: 'about', label: '关于 ' + APP_NAME },
-        { type: 'separator' },
-        { role: 'services', label: '服务' },
-        { type: 'separator' },
-        { role: 'hide', label: '隐藏 ' + APP_NAME },
-        { role: 'hideOthers', label: '隐藏其他' },
-        { role: 'unhide', label: '全部显示' },
-        { type: 'separator' },
-        { role: 'quit', label: '退出 ' + APP_NAME }
-      ]
-    }] : []),
-    {
-      label: topLevelMenuLabel('文件'),
-      submenu: [
-        { label: '打开帖子…', accelerator: 'CmdOrCtrl+,', click: () => sendMenuAction('setup-posts') },
-        { label: '版头帖', submenu: [
-          { label: '导出帖子代码…', click: () => sendMenuAction('export-post') },
-          { label: '重新读取', accelerator: 'CmdOrCtrl+Shift+R', click: () => sendMenuAction('reimport') },
-          { label: '发布修改', accelerator: 'CmdOrCtrl+S', click: () => sendMenuAction('publish') },
-          { label: '设置置顶…', click: () => sendMenuAction('set-topic-pin') }
-        ] },
-        { label: '图片资源帖', submenu: [
-          { label: '重新读取', click: () => sendMenuAction('reload-media') },
-          { label: '添加回复楼层', accelerator: 'CmdOrCtrl+Shift+N', click: () => sendMenuAction('create-media-floor') }
-        ] },
-        { type: 'separator' },
-        isMac ? { role: 'close', label: '关闭窗口' } : { role: 'quit', label: '退出' }
-      ]
-    },
-    {
-      label: topLevelMenuLabel('编辑'),
-      submenu: [
-        { label: '撤销', accelerator: 'CmdOrCtrl+Z', click: () => sendMenuAction('editor-undo') },
-        { label: '重做', accelerator: isMac ? 'CmdOrCtrl+Shift+Z' : 'Ctrl+Y', click: () => sendMenuAction('editor-redo') },
-        { type: 'separator' },
-        { role: 'cut', label: '剪切' }, { role: 'copy', label: '复制' }, { role: 'paste', label: '粘贴' },
-        ...(isMac ? [{ role: 'pasteAndMatchStyle', label: '粘贴并匹配样式' }] : []),
-        { role: 'delete', label: '删除' }, { role: 'selectAll', label: '全选' }
-      ]
-    },
-    {
-      label: topLevelMenuLabel('视图'),
-      submenu: [
-        { label: '快速模式', accelerator: 'CmdOrCtrl+1', click: () => sendMenuAction('mode-simple') },
-        { label: '高级模式', accelerator: 'CmdOrCtrl+2', click: () => sendMenuAction('mode-advanced') },
-        { label: '代码模式', accelerator: 'CmdOrCtrl+3', click: () => sendMenuAction('mode-code') },
-        { type: 'separator' },
-        { role: 'resetZoom', label: '实际大小' }, { role: 'zoomIn', label: '放大' }, { role: 'zoomOut', label: '缩小' },
-        { type: 'separator' }, { role: 'togglefullscreen', label: '切换全屏' }
-      ]
-    },
-    {
-      label: topLevelMenuLabel('窗口'),
-      submenu: [
-        { role: 'minimize', label: '最小化' },
-        ...(isMac ? [{ role: 'zoom', label: '缩放' }, { type: 'separator' }, { role: 'front', label: '前置全部窗口' }] : [{ role: 'close', label: '关闭' }])
-      ]
-    },
-    {
-      label: topLevelMenuLabel('帮助'),
-      submenu: [{
-        label: '快捷键',
-        click: () => dialog.showMessageBox(mainWindow, {
-          type: 'info',
-          title: '快捷键',
-          message: 'NGA Banner Editor 快捷键',
-          detail: '发布修改  Cmd/Ctrl+S\n打开帖子  Cmd/Ctrl+,\n重新读取  Cmd/Ctrl+Shift+R\n快速/高级/代码模式  Cmd/Ctrl+1 / 2 / 3'
-        })
-      }]
-    }
-  ];
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  desktopMenu.install();
 }
 
 function getNgaSession() {
@@ -1298,7 +1179,7 @@ ipcMain.handle('app:paths', async () => {
   };
 });
 ipcMain.handle('app:open-external', async (_event, href) => openExternalUrl(href));
-ipcMain.on('app:context-menu', showContextMenu);
+ipcMain.on('app:context-menu', desktopMenu.showContextMenu);
 ipcMain.handle('post:export', async (_event, payload = {}) => {
   const content = String(payload.content == null ? '' : payload.content);
   const subject = String(payload.subject || '').trim();
