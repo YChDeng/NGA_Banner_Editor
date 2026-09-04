@@ -3,6 +3,7 @@
 const { contextBridge } = require('electron');
 
 const bannerUrl = 'https://bbs.nga.cn/read.php?tid=47168557';
+const quoteBannerUrl = 'https://bbs.nga.cn/read.php?tid=44705851';
 const imageUrl = 'https://bbs.nga.cn/read.php?tid=47168557&pid=9001';
 const bannerContent = [
   '[comment // $++测试版头]',
@@ -10,6 +11,14 @@ const bannerContent = [
   '[comment // $标题!文本][font size=18]测试版头[/font]',
   '[comment // $入口][url=https://bbs.nga.cn/]NGA[/url]',
   '[comment // $--测试版头]'
+].join('\n');
+const quoteBannerContent = [
+  '[comment // $++引用版头]',
+  '[comment // $标题!文本][font size=18][APP]手机版头[/font]',
+  '[quote]第一段引用内容[/quote]',
+  '[quote]第二段引用内容[/quote]',
+  '[quote]第三段引用内容[/quote]',
+  '[comment // $--引用版头]'
 ].join('\n');
 
 let bannerContext = {
@@ -32,6 +41,22 @@ function emit(kind, value) {
   for (const listener of listeners[kind]) listener(value);
 }
 
+function bannerContextForUrl(url) {
+  if (String(url || '').includes('tid=44705851')) {
+    return {
+      tid: 44705851,
+      pid: 0,
+      lou: 0,
+      subject: '[APP]手机版头',
+      threadSubject: '[APP]手机版头',
+      originalUrl: quoteBannerUrl,
+      requestedUrl: quoteBannerUrl,
+      content: quoteBannerContent
+    };
+  }
+  return { ...bannerContext };
+}
+
 function mediaState() {
   return {
     context: mediaContext,
@@ -50,7 +75,7 @@ const api = {
   authStatus: async () => ({ loggedIn: true }),
   onAuthState: (callback) => listeners.auth.push(callback),
   onLoginSuccess: (callback) => listeners.login.push(callback),
-  inspectPost: async () => ({ ...bannerContext }),
+  inspectPost: async (url) => bannerContextForUrl(url),
   inspectImagePost: async () => ({
     ...bannerContext,
     pid: 9001,
@@ -60,7 +85,10 @@ const api = {
     requestedUrl: imageUrl,
     content: '[img]./fixture-image.webp[/img]'
   }),
-  loadPost: async () => ({ context: { ...bannerContext } }),
+  loadPost: async (url) => {
+    bannerContext = bannerContextForUrl(url);
+    return { context: { ...bannerContext } };
+  },
   savePost: async (content, subject) => {
     bannerContext = { ...bannerContext, content: String(content), subject: String(subject), threadSubject: String(subject) };
     return { subject: bannerContext.subject, context: { ...bannerContext } };
@@ -113,5 +141,6 @@ contextBridge.exposeInMainWorld('bbcodePreview', api);
 contextBridge.exposeInMainWorld('__ngaE2E', {
   emitMenu: (action) => emit('menu', action),
   bannerUrl,
+  quoteBannerUrl,
   imageUrl
 });

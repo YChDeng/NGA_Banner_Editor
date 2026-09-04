@@ -147,15 +147,16 @@ img4.nga.178.com/
 
 ## 当前限制
 
-- 发布命令提供 macOS Universal DMG、ZIP 和 Windows x64 便携版，不提供 Windows 安装程序。
+- 发布命令提供 macOS Universal、macOS Apple Silicon（arm64）的 DMG 和 ZIP，以及 Windows x64 便携版；不提供 Windows 安装程序。
 - 本地 NGA 渲染资源和远程图片地址的使用应遵守相应站点的条款。
 
 ## 构建发布版本
 
 ```bash
 npm run release:mac
+npm run release:mac-arm
 npm run release:win
 npm run release:all
 ```
 
-发布文件输出到 `release/`。`release:all` 会先运行测试、renderer 构建和性能基准，再生成 macOS DMG、macOS ZIP、Windows x64 便携版及其 SHA-256 校验值。构建产生的 unpacked 目录、增量更新文件和图标转换缓存会自动清理。
+发布文件输出到 `release/`。`release:mac` 生成 Universal 版本，`release:mac-arm` 生成仅适用于 Apple Silicon 的 arm64 版本。`release:all` 会先运行测试、renderer 构建和性能基准，再生成两个 macOS 架构版本、Windows x64 便携版及其 SHA-256 校验值。构建产生的 unpacked 目录、增量更新文件和图标转换缓存会自动清理。

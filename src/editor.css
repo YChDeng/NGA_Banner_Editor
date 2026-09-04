@@ -1264,11 +1264,6 @@ select:focus-visible {
   border-color: var(--color-focus);
 }
 
-.dir-system-mark {
-  margin-left: 0.35em;
-  color: var(--color-muted);
-  font-size: 0.85em;
-}
 .image-gallery { min-height: 0; overflow: auto; padding: 8px; }
 @media (max-width: 1000px) { .workbench-pane { grid-template-columns: 1fr !important; grid-template-rows: minmax(320px, 1fr) minmax(300px, 1fr); grid-template-areas: "editor" "images"; } .main-toolbar { grid-template-columns: 1fr auto; } .account-area { grid-column: 2; } .editor-actions { grid-column: 1 / -1; } }
 
@@ -1911,5 +1906,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .operation-notice-progress > span { display:block; width:0; height:100%; background:var(--accent-main); transition:width .2s ease; }
 .operation-notice[data-outcome="success"] .operation-notice-progress > span { background:var(--success-main); }
 .operation-notice[data-outcome="error"] .operation-notice-progress > span { background:var(--danger-main); }
+.catalog-dir-system > summary .dir-name-static,
+.simple-catalog-dir.catalog-dir-system > .simple-tree-row .dir-name-static { color:var(--color-muted); font-size:.85em; }
 @keyframes operation-pulse { 0%,100% { opacity:.35; transform:scale(.8); } 50% { opacity:1; transform:scale(1); } }
 @media (prefers-reduced-motion:reduce) { .operation-notice-mark,.operation-notice-progress > span { animation:none!important; transition:none!important; } }

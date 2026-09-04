@@ -3,13 +3,14 @@ const assert=require('node:assert/strict');
 const path=require('node:path');
 const {pathToFileURL}=require('node:url');
 
-let buildBannerModel,deriveResourceBindings,projectResourcePresentation;
+let buildBannerModel,comparePresentationItems,deriveResourceBindings,projectResourcePresentation;
 test.before(async()=>{
  const [model,view]=await Promise.all([
   import(pathToFileURL(path.resolve('src/banner-model.js')).href),
   import(pathToFileURL(path.resolve('src/banner-model-view.js')).href)
  ]);
  buildBannerModel=model.buildBannerModel;
+ comparePresentationItems=view.comparePresentationItems;
  deriveResourceBindings=view.deriveResourceBindings;
  projectResourcePresentation=view.projectResourcePresentation;
 });
@@ -129,7 +130,67 @@ test('duplicate conflicts remain individually indexed with identical presentatio
  assert.deepEqual(items.map(item=>item.leafName),['A','A']);
  assert.deepEqual(items.map(item=>item.parentName),['','']);
  assert.deepEqual(items.map(item=>item.url),['one.png','two.png']);
+ assert.deepEqual(items.map(item=>item.firstSourceOffset),[0,text.indexOf('\n')+1]);
+ assert.ok(items.every(item=>item.firstSourceOffset < item.range.start));
+ assert.deepEqual(items.map(item=>item.sourceOrder),[0,1]);
  assert.strictEqual(result.resourceByStableId.get(items[1].stableId),items[1]);
+});
+
+test('default presentation order mixes sibling node kinds by first source appearance',()=>{
+ const text=[
+  '[comment // $first][img]a[/img]',
+  '[comment // $++group][comment // $inside][url=u][comment // $--group]',
+  '[comment // $text!文本]hello',
+  '[comment // $attrs!属性][style color red]'
+ ].join('\n');
+ const result=project(text),children=result.tree.children;
+ assert.deepEqual(children.map(item=>item.name),['first','group','text','attrs','未分类']);
+ assert.deepEqual(children.slice(0,-1).map(item=>item.isLeaf ? item.renameDescriptor.kind : 'Block'),['Slot','Block','Slot','StyleBlock']);
+ assert.deepEqual(children.slice(0,-1).map(item=>item.firstSourceOffset),[0,32,102,129]);
+ assert.equal(children.at(-1).isSystemUncategorized,true);
+ assert.equal(children.at(-1).firstSourceOffset,123,'the uncategorized group keeps its real descendant position even though it is pinned last');
+});
+
+test('default presentation order is local to each parent',()=>{
+ const text=[
+  '[comment // $++parent]',
+  '[comment // $image][img]a[/img]',
+  '[comment // $++nested][comment // $link][url=u][comment // $--nested]',
+  '[comment // $attrs!属性][style color red]',
+  '[comment // $--parent]'
+ ].join('\n');
+ const parent=project(text).tree.children[0];
+ assert.equal(parent.name,'parent');
+ assert.deepEqual(parent.children.map(item=>item.name),['image','nested','attrs']);
+ assert.deepEqual(parent.children.map(item=>item.isLeaf ? item.renameDescriptor.kind : 'Block'),['Slot','Block','StyleBlock']);
+ assert.deepEqual(parent.children.map(item=>item.firstSourceOffset),[23,55,125]);
+ assert.deepEqual(parent.children[1].children.map(item=>item.name),['link']);
+});
+
+test('repeated blocks use their first declaration as source order',()=>{
+ const text='[comment // $++repeat][comment // $one][img]1[/img][comment // $--repeat]\n[comment // $other][img]o[/img]\n[comment // $++repeat][comment // $two][img]2[/img][comment // $--repeat]';
+ const children=project(text).tree.children;
+ assert.deepEqual(children.map(item=>item.name),['repeat','other']);
+ assert.equal(children[0].firstSourceOffset,0);
+});
+
+test('presentation comparators pin uncategorized last in every sort mode',()=>{
+ const items=[
+  {key:'z',name:'Z10',firstSourceOffset:0,sourceOrder:0},
+  {key:'a',name:'A2',firstSourceOffset:10,sourceOrder:1},
+  {key:'uncategorized',name:'未分类',firstSourceOffset:5,sourceOrder:2,isSystemUncategorized:true}
+ ];
+ assert.deepEqual(items.slice().sort((a,b)=>comparePresentationItems(a,b,'default')).map(item=>item.key),['z','a','uncategorized']);
+ assert.deepEqual(items.slice().sort((a,b)=>comparePresentationItems(a,b,'name-asc')).map(item=>item.key),['a','z','uncategorized']);
+ assert.deepEqual(items.slice().sort((a,b)=>comparePresentationItems(a,b,'name-desc')).map(item=>item.key),['z','a','uncategorized']);
+ const internal=items.slice(0,2);
+ assert.deepEqual(internal.slice().sort((a,b)=>comparePresentationItems(a,b,'default')).map(item=>item.key),['z','a']);
+ assert.deepEqual(internal.slice().sort((a,b)=>comparePresentationItems(a,b,'name-asc')).map(item=>item.key),['a','z']);
+ const resources=[
+  {stableId:'raw-a',name:'A',leafName:'Z',firstSourceOffset:0,sourceOrder:0},
+  {stableId:'raw-z',name:'Z',leafName:'A',firstSourceOffset:1,sourceOrder:1}
+ ];
+ assert.deepEqual(resources.sort((a,b)=>comparePresentationItems(a,b,'name-asc')).map(item=>item.stableId),['raw-z','raw-a']);
 });
 
 test('uncategorized projection is explicit and unrenameable',()=>{

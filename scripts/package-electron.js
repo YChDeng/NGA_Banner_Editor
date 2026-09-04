@@ -20,6 +20,7 @@ if (mode === 'quick') {
   const version = require(path.join(root, 'node_modules', 'electron', 'package.json')).version;
   const electronDist = `.cache/electron-dist/${version}`;
   run(['--mac', '--universal', `--config.electronDist=${electronDist}`]);
+  run(['--mac', '--arm64', `--config.electronDist=${electronDist}`]);
   run(['--win', '--x64', `--config.electronDist=${electronDist}`]);
 } else {
   throw new Error('未知打包模式：' + mode);

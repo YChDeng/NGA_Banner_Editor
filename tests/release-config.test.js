@@ -44,9 +44,15 @@ test('packaging includes only runtime sources and preview dependencies', () => {
   }
   assert.doesNotMatch(manifest, /nsis/i);
   assert.match(pkg.scripts['release:mac'], /--mac --universal && npm run release:clean/);
+  assert.match(pkg.scripts['release:mac-arm'], /--mac --arm64 && npm run release:clean/);
   assert.match(pkg.scripts['release:win'], /--win --x64 && npm run release:clean/);
+  assert.match(pkg.scripts['release:all'], /--mac --universal && electron-builder --mac --arm64 && electron-builder --win --x64/);
   assert.match(pkg.scripts['release:all'], /release:clean && npm run release:checksums/);
   assert.match(releaseClean, /'builder-effective-config\.yaml'/);
+  assert.match(releaseClean, /mac-arm64\.dmg/);
+  const checksums = fs.readFileSync('scripts/release-checksums.js', 'utf8');
+  assert.match(checksums, /mac-arm64\.dmg/);
+  assert.match(checksums, /mac-arm64\.zip/);
 });
 
 test('packaging exposes a host-fast path and a reusable Electron runtime cache', () => {
@@ -57,6 +63,8 @@ test('packaging exposes a host-fast path and a reusable Electron runtime cache',
   const helper = fs.readFileSync('scripts/prepare-electron-cache.js', 'utf8');
   assert.match(helper, /electron-v\$\{version\}-\$\{target\.platform\}-\$\{target\.arch\}\.zip/);
   assert.match(helper, /darwin[\s\S]*arm64[\s\S]*darwin[\s\S]*x64[\s\S]*win32[\s\S]*x64/);
+  const packager = fs.readFileSync('scripts/package-electron.js', 'utf8');
+  assert.match(packager, /--mac', '--universal'[\s\S]*--mac', '--arm64'[\s\S]*--win', '--x64'/);
 });
 
 test('image manager setup uses the complete user-facing term', () => {

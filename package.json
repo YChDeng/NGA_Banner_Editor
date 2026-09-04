@@ -14,13 +14,14 @@
     "benchmark": "node scripts/benchmark.js && node scripts/startup-benchmark.js",
     "verify": "npm test && npm run build:renderer && npm run test:e2e:run && npm run benchmark && git diff --check",
     "release:mac": "npm run build:renderer && electron-builder --mac --universal && npm run release:clean",
+    "release:mac-arm": "npm run build:renderer && electron-builder --mac --arm64 && npm run release:clean",
     "release:win": "npm run build:renderer && electron-builder --win --x64 && npm run release:clean",
     "release:clean": "node scripts/release-clean.js",
     "release:checksums": "node scripts/release-checksums.js",
     "package:quick": "npm run build:renderer && node scripts/package-electron.js quick",
     "release:prepare-electron": "node scripts/prepare-electron-cache.js",
     "release:cached": "npm run verify && node scripts/package-electron.js cached-release && npm run release:clean && npm run release:checksums",
-    "release:all": "npm run verify && electron-builder --mac --universal && electron-builder --win --x64 && npm run release:clean && npm run release:checksums"
+    "release:all": "npm run verify && electron-builder --mac --universal && electron-builder --mac --arm64 && electron-builder --win --x64 && npm run release:clean && npm run release:checksums"
   },
   "devDependencies": {
     "@electron/get": "^5.1.0",

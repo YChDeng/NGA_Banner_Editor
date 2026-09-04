@@ -41,7 +41,7 @@ test('quick sorting, common posts, export, browser actions and workspace restore
   assert.match(html, /id="simpleResourceSort"/);
   assert.match(chrome, /\.simple-catalog-dir > \.simple-tree-row \{[^}]*position:sticky[^}]*top:calc\(var\(--depth,0\)/);
   assert.match(renderer, /SIMPLE_SORT_STORAGE_KEY = 'simpleResourceSortMode'/);
-  assert.match(renderer, /simpleResourceSortMode === 'name-desc'/);
+  assert.match(renderer, /comparePresentationItems\(a,b,simpleResourceSortMode\)/);
   assert.match(html, /id="exportPost"[^>]*title="导出帖子代码到本地"/);
   assert.match(html, /id="exportPost" class="banner-action toolbar-icon-action"[^>]*aria-label="导出帖子"[^>]*><i[^>]*data-lucide="download"[^>]*><\/i><\/button>/);
   assert.match(html, /id="openBannerExternal"[^>]*title="在浏览器中打开"/);
@@ -148,7 +148,8 @@ test('theme tokens and control affordances survive dark mode', () => {
   assert.match(css,/\.resource-icon\.is-empty[^{]*\{ color:var\(--color-icon-empty\)/);
   assert.equal(css.match(/\.statusbar-errors\.is-error \{/g).length, 1);
   assert.doesNotMatch(css,/border-color:#94a3b8/);
-  assert.match(css,/\.dir-system-mark \{/);
+  assert.match(css,/\.catalog-dir-system > summary \.dir-name-static/);
+  assert.doesNotMatch(css,/\.dir-system-mark \{/);
 });
 
 test('file picker stays keyboard reachable', () => {
@@ -1598,11 +1599,16 @@ test('live preview commits only a settled, generation-owned NGA parse', () => {
   const render=renderer.slice(renderer.indexOf('function render(rebuildCatalog'),renderer.indexOf('function initMainResize'));
   assert.match(render,/renderWithOriginalParser\(txt, renderSequence\)/);
   assert.match(render,/createPreviewCandidate/);
+  assert.match(render,/host\.className = 'postrow preview-candidate-host'/);
+  assert.match(render,/host\.appendChild\(target\)/);
   assert.match(render,/visibility: 'hidden'/);
+  assert.match(render,/backgroundColor = getComputedStyle\(previewHost\)\.backgroundColor/);
   assert.match(render,/hydrateRandomBlocks/);
   assert.match(render,/collapse\.loadr\(container, argsId\)/);
   assert.match(render,/version !== updateVersion \|\| renderSequence !== previewRenderSequence/);
   assert.match(render,/preview\.replaceChildren/);
+  assert.match(render,/candidate\.host\.remove\(\)/);
+  assert.match(render,/clearPreviousPreviewOnFailure[\s\S]*clearCommittedPreview\(\)/);
   assert.match(render,/finally \{[\s\S]*window\.ubbcode\.regexplock = 0/,'outer and randomblock failures must not permanently lock later renders');
 });
 

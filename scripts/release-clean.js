@@ -12,10 +12,13 @@ const generatedEntries = [
   'mac-universal',
   'mac-universal-arm64-temp',
   'mac-universal-x64-temp',
+  'mac-arm64',
   'win-unpacked',
   'latest-mac.yml',
   `NGA-Banner-Editor-${pkg.version}-mac-universal.dmg.blockmap`,
-  `NGA-Banner-Editor-${pkg.version}-mac-universal.zip.blockmap`
+  `NGA-Banner-Editor-${pkg.version}-mac-universal.zip.blockmap`,
+  `NGA-Banner-Editor-${pkg.version}-mac-arm64.dmg.blockmap`,
+  `NGA-Banner-Editor-${pkg.version}-mac-arm64.zip.blockmap`
 ];
 
 for (const entry of generatedEntries) {
@@ -27,6 +30,8 @@ for (const entry of generatedEntries) {
 const currentArtifacts = new Set([
   `NGA-Banner-Editor-${pkg.version}-mac-universal.dmg`,
   `NGA-Banner-Editor-${pkg.version}-mac-universal.zip`,
+  `NGA-Banner-Editor-${pkg.version}-mac-arm64.dmg`,
+  `NGA-Banner-Editor-${pkg.version}-mac-arm64.zip`,
   `NGA-Banner-Editor-${pkg.version}-windows-x64-portable.exe`,
   'SHA256SUMS.txt'
 ]);

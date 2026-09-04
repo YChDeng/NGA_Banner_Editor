@@ -9,6 +9,8 @@ const releaseDir = path.resolve(__dirname, '..', 'release');
 const files = [
   `NGA-Banner-Editor-${pkg.version}-mac-universal.dmg`,
   `NGA-Banner-Editor-${pkg.version}-mac-universal.zip`,
+  `NGA-Banner-Editor-${pkg.version}-mac-arm64.dmg`,
+  `NGA-Banner-Editor-${pkg.version}-mac-arm64.zip`,
   `NGA-Banner-Editor-${pkg.version}-windows-x64-portable.exe`
 ];
 

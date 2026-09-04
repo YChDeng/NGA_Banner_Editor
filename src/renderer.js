@@ -5,7 +5,7 @@ import {hashText, validateReplacements, catalogDiagnosticRanges, resourceAnchorK
 import {catalogFingerprints,cacheResourceCounts} from './catalog-helpers.js';
 import {measurePerf} from './performance.js';
 import {buildBannerModel, SYSTEM_UNCATEGORIZED_KEY} from './banner-model.js';
-import {deriveResourceBindings, projectResourcePresentation} from './banner-model-view.js';
+import {comparePresentationItems, deriveResourceBindings, projectResourcePresentation} from './banner-model-view.js';
 import defaultSavedPosts from './default-saved-posts.json';
 import {
   createIcons,
@@ -909,8 +909,9 @@ import {
     lockWorkspace();
     setStatus('正在恢复上次编辑的帖子…');
     showOperationNotice({ busy: true, phase: 'restore-workspace', message: '正在恢复上次编辑的帖子…' });
+    let bannerImportResult;
     try {
-      await importBannerPost(workspace.bannerUrl);
+      bannerImportResult = await importBannerPost(workspace.bannerUrl);
     } catch (error) {
       if (generation !== authRestoreGeneration || !authenticated) return;
       setStatus('恢复版头帖失败：' + (error.message || '请检查地址后重试'), true);
@@ -923,6 +924,7 @@ import {
       const result = await requestMediaPostLoad(workspace.imageUrl);
       if (!result?.ok) setStatus('恢复图片资源帖失败：' + (result?.error || '请稍后重试'), true);
     }
+    if (bannerImportResult?.previewError) setStatus(bannerImportResult.previewError, true);
     authRestoreInProgress = false;
   }
 
@@ -1253,8 +1255,10 @@ import {
 
   async function importBannerPost(postUrl) {
     setStatus('正在打开帖子…');
+    const previousPostKey = postContextKey(currentPostContext);
     const result = await window.bbcodePreview.loadPost(postUrl);
     currentPostContext = result.context;
+    const switchedPost = previousPostKey !== postContextKey(currentPostContext);
     updateLastWorkspace({ bannerUrl: String(postUrl || currentPostContext.requestedUrl || currentPostContext.originalUrl || '') });
     publishedContent = currentPostContext.content || '';
     publishedSubject = String(currentPostContext.subject || '');
@@ -1265,8 +1269,13 @@ import {
     const openedMessage = '已打开版头帖：' + postDisplayName(currentPostContext);
     setStatus(openedMessage);
     showOperationNotice({ outcome: 'success', phase: 'load-banner', message: openedMessage });
-    renderImmediately();
-    return result;
+    const previewResult = await renderImmediately(undefined, { clearPreviousPreviewOnFailure: switchedPost });
+    return { ...result, previewError: previewResult?.error || '' };
+  }
+
+  function postContextKey(context) {
+    if (!context || context.tid == null) return '';
+    return String(context.tid) + ':' + String(context.pid || 0);
   }
 
   async function exportCurrentPost() {
@@ -1317,9 +1326,10 @@ import {
       updatePostSetupSubmitState();
       return;
     }
+    let bannerImportResult;
     try {
       postUrlInput.value = bannerUrl;
-      await importBannerPost(bannerUrl);
+      bannerImportResult = await importBannerPost(bannerUrl);
     } catch (error) {
       setPostSetupFieldStatus('banner', 'error', '无法打开这个版头帖：' + (error.message || '请检查地址后重试'));
       postSetupChecks.banner.ok = false;
@@ -1346,6 +1356,7 @@ import {
         setStatus('关闭图片资源帖失败：' + (error.message || '请重试'), true);
       }
     } else updateLastWorkspace({ imageUrl: '' });
+    if (bannerImportResult?.previewError) setStatus(bannerImportResult.previewError, true);
   }
 
   async function saveCurrentPost() {
@@ -1421,10 +1432,17 @@ import {
     }
   }
 
-  function renderImmediately(viewState) {
+  function renderImmediately(viewState, options = {}) {
     cancelPendingUpdates();
-    void render(true, { force: true, version: updateVersion, text: getSourceText(), selectionHint: viewState?.selectionHint });
+    const renderPromise = render(true, {
+      force: true,
+      version: updateVersion,
+      text: getSourceText(),
+      selectionHint: viewState?.selectionHint,
+      clearPreviousPreviewOnFailure: Boolean(options.clearPreviousPreviewOnFailure)
+    });
     restoreResourceViewState(viewState);
+    return renderPromise;
   }
 
   async function render(rebuildCatalog, scheduled) {
@@ -1455,12 +1473,19 @@ import {
       candidate.committed = true;
       previewFingerprint=fingerprint;
       const hints=currentModel?.diagnostics.length; setStatus(hints?'预览已更新，资源提示 '+hints+' 项':'已按 NGA 的显示效果重新渲染',Boolean(hints));
+      return { ok: true };
     } catch(error) {
-      if (version === updateVersion && renderSequence === previewRenderSequence) setStatus('NGA 渲染失败：'+error.message,true);
+      if (version === updateVersion && renderSequence === previewRenderSequence) {
+        if (scheduled?.clearPreviousPreviewOnFailure) clearCommittedPreview();
+        const message = 'NGA 渲染失败：' + error.message;
+        setStatus(message, true);
+        return { ok: false, error: message };
+      }
+      return { ok: false, stale: true };
     } finally {
       if (candidate) {
         const abandonedArgsIds = candidate.committed ? [] : collectPreviewArgs(candidate.target, candidate.argsIds);
-        candidate.target.remove();
+        candidate.host.remove();
         releasePreviewArgs(abandonedArgsIds);
       }
       if (window.ubbcode) window.ubbcode.regexplock = 0;
@@ -1484,15 +1509,30 @@ import {
     for (const argsId of ids) if (argsId) delete window.ubbcode.bbscodeConvArgsSave[argsId];
   }
 
+  function clearCommittedPreview() {
+    const obsoleteArgsIds = collectPreviewArgs(preview, committedPreviewArgsIds);
+    preview.replaceChildren();
+    releasePreviewArgs(obsoleteArgsIds);
+    committedPreviewArgsIds = new Set();
+    previewFingerprint = '';
+  }
+
   function createPreviewCandidate(renderSequence) {
+    const previewHost = document.getElementById('previewHost');
+    const host = document.createElement('div');
     const target = document.createElement('div');
     const argsId = 'previewRender' + renderSequence;
+    host.className = 'postrow preview-candidate-host';
+    host.setAttribute('aria-hidden', 'true');
     target.id = argsId;
     target.className = 'ubbcode preview-content preview-candidate';
-    const width = Math.max(900, Math.round(preview.getBoundingClientRect().width || document.getElementById('previewHost').clientWidth || 900));
-    Object.assign(target.style, { position: 'fixed', left: '-100000px', top: '0', width: width + 'px', visibility: 'hidden', pointerEvents: 'none' });
-    document.body.appendChild(target);
-    return { target, argsId };
+    const width = Math.max(900, Math.round(preview.getBoundingClientRect().width || previewHost.clientWidth || 900));
+    const backgroundColor = getComputedStyle(previewHost).backgroundColor;
+    Object.assign(host.style, { position: 'fixed', left: '-100000px', top: '0', width: width + 'px', visibility: 'hidden', pointerEvents: 'none' });
+    Object.assign(target.style, { width: width + 'px', backgroundColor });
+    host.appendChild(target);
+    document.body.appendChild(host);
+    return { host, target, argsId };
   }
 
   function hydrateRandomBlocks(target, argsId, source) {
@@ -1531,7 +1571,7 @@ import {
       candidate.argsIds = new Set(Object.keys(window.ubbcode.bbscodeConvArgsSave || {}).filter((argsId) => !previousArgsIds.has(argsId)));
       candidate.argsIds.add(candidate.argsId);
       const failedArgsIds = collectPreviewArgs(candidate.target, candidate.argsIds);
-      candidate.target.remove();
+      candidate.host.remove();
       releasePreviewArgs(failedArgsIds);
       throw error;
     } finally {
@@ -2080,8 +2120,8 @@ import {
   }
   function collectVisibleSimpleBlocks(root) {
     const result=[];
-    function visit(node, hidden) { node.children.forEach(function(child) { const childHidden=hidden||child.hiddenInSimpleMode; if(!child.isLeaf&&simpleBlockVisible(child,hidden)&&simpleNodeHasMatches(child)){result.push(child);visit(child,childHidden);} }); }
-    visit(root,false); return result;
+    function visit(node) { visibleSimpleChildBlocks(node).forEach(function(child) { result.push(child); visit(child); }); }
+    visit(root); return result;
   }
   function resourceIconMetadata(type) { return type === 'image' ? {icon:'image',label:'图片'} : type === 'text' ? {icon:'type',label:'文本'} : type === 'url' ? {icon:'link',label:'链接'} : {icon:'settings-2',label:'属性'}; }
   function occupancyTone(items) { if (!items.length || items.every(item=>item.valueState==='disabled')) return {className:'is-empty',label:'全部为空'}; if (items.every(item=>item.valueState!=='disabled')) return {className:'is-occupied',label:'全部已填写'}; return {className:'is-partial',label:'部分已填写'}; }
@@ -2089,13 +2129,9 @@ import {
   function renderSimpleBlockIcons(block) { const items=directSimpleResources(block), types=new Set(items.map(item=>item.type)); return '<span class="simple-block-icons">'+['image','text','url','attr'].filter(type=>types.has(type)).map(function(type){ const metadata=resourceIconMetadata(type),tone=occupancyTone(items.filter(item=>item.type===type)),label=metadata.label+'：'+tone.label; return renderResourceIcon(type,{tone:tone.className,title:label}); }).join('')+'</span>'; }
   function visibleSimpleChildBlocks(node) {
     const children = node.children.filter(child=>!child.isLeaf&&simpleBlockVisible(child,false)&&simpleNodeHasMatches(child));
-    return children.sort(function (a, b) {
-      if (a.isSystemUncategorized !== b.isSystemUncategorized) return a.isSystemUncategorized ? 1 : -1;
-      const compared = naturalCompare(a.name, b.name);
-      return (simpleResourceSortMode === 'name-desc' ? -compared : compared) || a.sourceOrder - b.sourceOrder;
-    });
+    return children.sort((a,b)=>comparePresentationItems(a,b,simpleResourceSortMode));
   }
-  function renderSimpleBlockTree(node, depth=0) { return visibleSimpleChildBlocks(node).map(function(child){ const childBlocks=visibleSimpleChildBlocks(child),hasChildren=childBlocks.length>0,open=hasChildren&&(simpleDirectoryOpenState.has(child.key)?simpleDirectoryOpenState.get(child.key):!child.isSystemUncategorized),selected=child.logicalId===selectedSimpleBlockId?' is-active':'',items=directSimpleResources(child),empty=items.length&&items.every(item=>item.valueState==='disabled')?' is-empty':'',systemLabel=child.isSystemUncategorized?'<span class="dir-system-mark">（系统）</span>':'',disclosure=hasChildren?'<button type="button" class="simple-tree-disclosure" data-simple-disclosure aria-label="'+(open?'折叠 ':'展开 ')+escapeHtml(child.name)+'" aria-expanded="'+open+'"><span aria-hidden="true">'+(open?'▼':'▶')+'</span></button>':'<span class="simple-tree-spacer" aria-hidden="true"></span>'; return '<div class="catalog-dir simple-catalog-dir'+(child.isSystemUncategorized?' catalog-dir-system':'')+selected+empty+'" data-simple-directory-key="'+escapeHtml(child.key)+'" data-simple-block-id="'+escapeHtml(child.logicalId)+'" data-node-kind="Block" data-node-name="'+escapeHtml(child.name)+'" data-token-ids="'+escapeHtml(Array.from(child.tokenIds).join(','))+'" data-logical-path="'+escapeHtml(JSON.stringify(child.logicalPath))+'" style="--depth:'+depth+'"><div class="simple-tree-row">'+disclosure+'<button type="button" class="simple-tree-select" data-simple-select><span class="dir-name-static">'+escapeHtml(child.name)+systemLabel+'</span>'+renderSimpleBlockIcons(child)+'</button></div>'+(hasChildren?'<div class="simple-tree-children"'+(open?'':' hidden')+'>'+renderSimpleBlockTree(child,depth+1)+'</div>':'')+'</div>'; }).join(''); }
+  function renderSimpleBlockTree(node, depth=0) { return visibleSimpleChildBlocks(node).map(function(child){ const childBlocks=visibleSimpleChildBlocks(child),hasChildren=childBlocks.length>0,open=hasChildren&&(simpleDirectoryOpenState.has(child.key)?simpleDirectoryOpenState.get(child.key):!child.isSystemUncategorized),selected=child.logicalId===selectedSimpleBlockId?' is-active':'',items=directSimpleResources(child),empty=items.length&&items.every(item=>item.valueState==='disabled')?' is-empty':'',disclosure=hasChildren?'<button type="button" class="simple-tree-disclosure" data-simple-disclosure aria-label="'+(open?'折叠 ':'展开 ')+escapeHtml(child.name)+'" aria-expanded="'+open+'"><span aria-hidden="true">'+(open?'▼':'▶')+'</span></button>':'<span class="simple-tree-spacer" aria-hidden="true"></span>'; return '<div class="catalog-dir simple-catalog-dir'+(child.isSystemUncategorized?' catalog-dir-system':'')+selected+empty+'" data-simple-directory-key="'+escapeHtml(child.key)+'" data-simple-block-id="'+escapeHtml(child.logicalId)+'" data-node-kind="Block" data-node-name="'+escapeHtml(child.name)+'" data-token-ids="'+escapeHtml(Array.from(child.tokenIds).join(','))+'" data-logical-path="'+escapeHtml(JSON.stringify(child.logicalPath))+'" style="--depth:'+depth+'"><div class="simple-tree-row">'+disclosure+'<button type="button" class="simple-tree-select" data-simple-select><span class="dir-name-static">'+escapeHtml(child.name)+'</span>'+renderSimpleBlockIcons(child)+'</button></div>'+(hasChildren?'<div class="simple-tree-children"'+(open?'':' hidden')+'>'+renderSimpleBlockTree(child,depth+1)+'</div>':'')+'</div>'; }).join(''); }
   function rebuildSimpleMode(projectedTree = currentProjection && currentProjection.tree) {
     if (!currentModel || !simpleBlockList || !simpleInspector) return;
     const tree=projectedTree || buildResourceTree(currentModel,currentResourceBindings), blocks=collectVisibleSimpleBlocks(tree);
@@ -2109,11 +2145,7 @@ import {
   function directSimpleResources(block) {
     const blockMatched=blockMatchesQuery(block,simpleResourceQuery);
     const resources = block.children.filter(child=>child.isLeaf).flatMap(child=>filteredResources(child.resources,simpleResourceQuery,simpleResourceType,blockMatched,item=>!item.hiddenInSimpleMode));
-    if (simpleResourceSortMode === 'default') return resources;
-    return resources.sort(function (a, b) {
-      const compared = naturalCompare(a.leafName, b.leafName);
-      return (simpleResourceSortMode === 'name-desc' ? -compared : compared) || Number(a.id.slice(1)) - Number(b.id.slice(1));
-    });
+    return resources.sort((a,b)=>comparePresentationItems(a,b,simpleResourceSortMode));
   }
   function simpleBlockHasDirectMatches(block) {
     if(!simpleResourceQuery&&simpleResourceType==='all')return true;
@@ -2178,9 +2210,9 @@ import {
   }
   function collectFilteredResources(node, query, type, result=[]) {
     const ownerBlockMatched=blockMatchesQuery(node,query);
-    result.push(...filteredResources(node.resources,query,type,ownerBlockMatched));
-    node.children.forEach(function(child){
-      if(child.isLeaf)result.push(...filteredResources(child.resources,query,type,ownerBlockMatched));
+    result.push(...filteredResources(node.resources,query,type,ownerBlockMatched).sort(compareResources));
+    node.children.slice().sort(compareDirectories).forEach(function(child){
+      if(child.isLeaf)result.push(...filteredResources(child.resources,query,type,ownerBlockMatched).sort(compareResources));
       else if(nodeHasMatches(child,query,type))collectFilteredResources(child,query,type,result);
     });
     return result;
@@ -2191,32 +2223,27 @@ import {
     const children = node.children.slice().sort(compareDirectories).filter(child=>child.isLeaf?filteredResources(child.resources,resourceQuery,resourceType,ownerBlockMatched).length:nodeHasMatches(child,resourceQuery,resourceType));
     const childHtml = children.map(function (child) {
       const tokenIds = Array.from(child.tokenIds);
-      const systemLabel = child.isSystemUncategorized ? '<span class="dir-system-mark">（系统）</span>' : '';
       const isOpen = directoryOpenState.has(child.key) ? directoryOpenState.get(child.key) : !child.isSystemUncategorized;
       if(child.isLeaf) return renderLeafNode(child,depth,ownerBlockMatched);
-      return '<details class="catalog-dir' + (child.isSystemUncategorized ? ' catalog-dir-system' : '') + '" data-node-kind="Block" data-node-name="' + escapeHtml(child.name) + '" data-token-ids="' + escapeHtml(tokenIds.join(',')) + '" data-directory-key="' + escapeHtml(child.key) + '" data-logical-path="' + escapeHtml(JSON.stringify(child.logicalPath)) + '"' + (isOpen ? ' open' : '') + ' style="--depth:' + depth + '"><summary tabindex="0" role="treeitem"><span class="dir-name-static">' + escapeHtml(child.name) + systemLabel + '</span><span class="dir-count">' + child.resourceCount + '</span></summary>' + renderTreeNode(child, depth + 1) + '</details>';
+      return '<details class="catalog-dir' + (child.isSystemUncategorized ? ' catalog-dir-system' : '') + '" data-node-kind="Block" data-node-name="' + escapeHtml(child.name) + '" data-token-ids="' + escapeHtml(tokenIds.join(',')) + '" data-directory-key="' + escapeHtml(child.key) + '" data-logical-path="' + escapeHtml(JSON.stringify(child.logicalPath)) + '"' + (isOpen ? ' open' : '') + ' style="--depth:' + depth + '"><summary tabindex="0" role="treeitem"><span class="dir-name-static">' + escapeHtml(child.name) + '</span><span class="dir-count">' + child.resourceCount + '</span></summary>' + renderTreeNode(child, depth + 1) + '</details>';
     }).join('');
     const resources = filteredResources(node.resources,resourceQuery,resourceType,ownerBlockMatched);
-    if (resourceSortMode !== 'default') resources.sort(compareResources);
+    resources.sort(compareResources);
     return '<div class="catalog-node">' + childHtml + resources.map(item=>renderResourceItem(item,{depth})).join('') + '</div>';
   }
 
   function renderLeafNode(node, depth, ownerBlockMatched=false) {
-    const resources=filteredResources(node.resources,resourceQuery,resourceType,ownerBlockMatched); if(resourceSortMode!=='default')resources.sort(compareResources);
+    const resources=filteredResources(node.resources,resourceQuery,resourceType,ownerBlockMatched); resources.sort(compareResources);
     if(!resources.length)return '';
     return '<div class="catalog-leaf" data-depth="'+depth+'">'+resources.map((item,index)=>renderResourceItem(item,{node,index,count:resources.length,depth})).join('')+'</div>';
   }
 
   function compareDirectories(a, b) {
-    if (a.isSystemUncategorized !== b.isSystemUncategorized) return a.isSystemUncategorized ? 1 : -1;
-    const compared = naturalCompare(a.name, b.name);
-    if (resourceSortMode === 'name-desc') return -compared || a.sourceOrder - b.sourceOrder;
-    return compared || a.sourceOrder - b.sourceOrder;
+    return comparePresentationItems(a,b,resourceSortMode);
   }
 
   function compareResources(a, b) {
-    const compared = naturalCompare(a.leafName, b.leafName);
-    return (resourceSortMode === 'name-desc' ? -compared : compared) || Number(a.id.slice(1)) - Number(b.id.slice(1));
+    return comparePresentationItems(a,b,resourceSortMode);
   }
 
   function resourceTypeLabel(type) { return type === 'image' ? '\u56fe\u7247' : type === 'url' ? 'URL' : type === 'text' ? '\u6587\u672c' : '\u5c5e\u6027'; }
@@ -2519,10 +2546,6 @@ import {
 
   function renderTextareaField(label, value, range, options) {
     return '<label class="text-resource-field">' + escapeHtml(label) + '<span class="resource-value-control"><textarea data-edit-kind="range" data-focus-key="range:' + range.start + ':' + range.end + ':textarea" data-start="' + range.start + '" data-end="' + range.end + '" data-expected="' + escapeHtml(value || '') + '">' + escapeHtml(value || '') + '</textarea>' + renderValueActions(value || '', range, options) + '</span></label>';
-  }
-
-  function naturalCompare(a, b) {
-    return a.localeCompare(b, 'zh-Hans-CN', { numeric: true });
   }
 
   function toFullImageUrl(value) {
