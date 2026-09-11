@@ -228,6 +228,25 @@ test('$ namespace prefix is excluded from name and nameRange',()=>{
  assert.equal(token.name,'real-name'); assert.equal(text.slice(token.nameRange.start,token.nameRange.end),'real-name'); assert.equal(m.slots[0].name,'real-name');
 });
 
+test('TextSlot 跨行匹配 style 关闭标签并保留换行文本',()=>{
+ const text='[style color #ffffff font 1.125][comment // $标题!文本]第一行\n    第二行[/style]';
+ const m=parse(text); const slot=m.slots[0];
+ assert.equal(m.diagnostics.length,0);
+ assert.equal(slot.type,'text');
+ assert.equal(slot.name,'标题');
+ assert.equal(slot.source.value,'第一行\n    第二行');
+ assert.equal(text.slice(slot.source.valueRange.start,slot.source.valueRange.end),'第一行\n    第二行');
+ assert.deepEqual(slot.source.textStyles.map(field=>[field.key,field.value]),[['color','#ffffff'],['font','1.125']]);
+});
+
+test('TextSlot 跨行时仍在嵌套 style 的正确边界结束',()=>{
+ const text='[style color #ffffff][comment // $标题!文本]第一行\n[style font 0.9]强调[/style]\n第二行[/style][style][comment // $后续!文本]后续[/style]';
+ const m=parse(text); const [title,following]=m.slots;
+ assert.equal(title.source.value,'第一行\n[style font 0.9]强调[/style]\n第二行');
+ assert.equal(following.source.value,'后续');
+ assert.equal(m.diagnostics.length,0);
+});
+
 test('Slot 三态严格派生为 disabled/default/manual',()=>{
  const empty=parse('[comment // $A][img][/img]').slots[0];
  const emptyWithDefault=parse('[comment // $#A!图片 = x]\n[comment // $A][img][/img]').slots[0];

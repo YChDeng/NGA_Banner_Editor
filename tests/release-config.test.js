@@ -9,10 +9,11 @@ const main = fs.readFileSync('src/main.js', 'utf8');
 const html = fs.readFileSync('src/index.html', 'utf8');
 const icon = fs.readFileSync('assets/icon.svg', 'utf8');
 const releaseClean = fs.readFileSync('scripts/release-clean.js', 'utf8');
+const fixedPosts = require('../src/default-saved-posts.json');
 
 test('release metadata uses the formal product name and version', () => {
   assert.equal(pkg.productName, 'NGA Banner Editor');
-  assert.equal(pkg.version, '1.1.0');
+  assert.equal(pkg.version, '1.1.2');
   assert.equal(pkg.devDependencies.electron, '43.0.0');
   assert.match(main, /const APP_NAME = 'NGA Banner Editor'/);
   assert.match(main, /const APP_ID = 'com\.ngabannereditor\.app'/);
@@ -70,4 +71,16 @@ test('packaging exposes a host-fast path and a reusable Electron runtime cache',
 test('image manager setup uses the complete user-facing term', () => {
   assert.match(html, /id="imageManagerSetup"[^>]*>设置图片资源帖<\/button>/);
   assert.doesNotMatch(html, />设置图资源帖<\/button>/);
+});
+
+test('fixed saved posts match the maintained post list', () => {
+  assert.deepEqual(fixedPosts.map((item) => item.title), ['鸣潮', '星塔旅人', '棕色尘埃2', '二重螺旋', '手综', '游综']);
+  assert.deepEqual(fixedPosts.map((item) => item.imageUrl), [
+    'https://bbs.nga.cn/read.php?tid=47492127',
+    'https://bbs.nga.cn/read.php?tid=47493736',
+    'https://bbs.nga.cn/read.php?tid=47533970',
+    'https://bbs.nga.cn/read.php?tid=47534922',
+    'https://bbs.nga.cn/read.php?tid=47494883',
+    'https://bbs.nga.cn/read.php?tid=47495113'
+  ]);
 });

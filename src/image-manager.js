@@ -398,7 +398,8 @@ export function initializeImageManager() {
     floorList.innerHTML = floors.length ? floors.map((floor) => {
       const subject = floorSubject(floor);
       const subjectRow = subject ? `<span class="media-floor-subject" title="${escapeHtml(subject)}">${escapeHtml(subject)}</span>` : '';
-      return `<button type="button" role="option" data-floor-pid="${floor.pid}" aria-selected="${floor.current ? 'true' : 'false'}" class="media-floor-option${floor.current ? ' is-current' : ''}${floor.editability === 'denied' ? ' is-denied' : ''}"><span class="media-floor-place">${escapeHtml(floor.kind === 'topic' ? '主题层' : floor.lou + '楼')}</span><small>${escapeHtml(floor.authorName || '')}</small>${subjectRow}</button>`;
+      const author = floor.authorName ? `<small class="media-floor-author"><span class="media-floor-by">by</span>${escapeHtml(floor.authorName)}</small>` : '';
+      return `<button type="button" role="option" data-floor-pid="${floor.pid}" aria-selected="${floor.current ? 'true' : 'false'}" class="media-floor-option${floor.current ? ' is-current' : ''}${floor.editability === 'denied' ? ' is-denied' : ''}"><span class="media-floor-place">${escapeHtml(floor.kind === 'topic' ? '主题层' : floor.lou + '楼')}</span>${author}${subjectRow}</button>`;
     }).join('') : `<div class="media-floor-empty">${floorState.loading ? '正在读取楼层…' : '没有匹配的楼层'}</div>`;
     floorRetry.hidden = !(floorState.failedPages && floorState.failedPages.length);
     floorRetry.textContent = floorState.failedPages && floorState.failedPages.length ? `重新读取楼层（${floorState.failedPages.length} 页失败）` : '重新读取楼层';

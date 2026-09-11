@@ -122,16 +122,23 @@
 .image-panel-icon-action { width:26px; min-width:26px; padding:0; }
 .media-floor-actions .media-floor-picker { position:relative; min-width:0; }
 .embedded-image-manager .media-floor-trigger,.embedded-image-manager .media-floor-option { font-size:11px; }
-.embedded-image-manager .media-floor-option small { font-size:10px; }
+.embedded-image-manager .media-floor-option .media-floor-place { font-weight:600; }
+.embedded-image-manager .media-floor-option .media-floor-author { display:inline-flex; align-items:baseline; gap:4px; min-width:0; overflow:hidden; color:var(--text-secondary); font-size:10px; font-weight:400; line-height:15px; text-overflow:ellipsis; white-space:nowrap; }
+.embedded-image-manager .media-floor-option .media-floor-by { color:color-mix(in srgb,var(--text-secondary) 68%,transparent); font-size:9px; font-weight:500; letter-spacing:.02em; }
+.embedded-image-manager .media-floor-option.is-current .media-floor-author { color:color-mix(in srgb,var(--accent-main) 72%,var(--text-secondary)); font-weight:400; }
+.embedded-image-manager .media-floor-option.is-current .media-floor-by { color:color-mix(in srgb,var(--accent-main) 52%,var(--text-secondary)); }
 .embedded-image-manager .media-floor-popup { width:min(330px,calc(100cqw - 10px),calc(100vw - 16px)); }
 .embedded-image-manager .media-floor-option { grid-template-columns:auto minmax(0,1fr); grid-auto-rows:auto; column-gap:8px; row-gap:0; }
-.embedded-image-manager .media-floor-option .media-floor-subject { grid-column:1 / -1; overflow:hidden; color:var(--text-secondary); font-size:10px; font-weight:400; line-height:15px; text-overflow:ellipsis; white-space:nowrap; }
+.embedded-image-manager .media-floor-option .media-floor-subject { grid-column:1 / -1; overflow:hidden; color:var(--text-secondary); font-size:10px; font-weight:500; line-height:15px; text-overflow:ellipsis; white-space:nowrap; }
 .embedded-image-manager .media-floor-create { display:flex; align-items:center; gap:8px; width:calc(100% - 8px); min-height:34px; margin:0 4px 4px; padding:4px 8px; border:0; border-bottom:1px solid var(--line-soft); border-radius:var(--ui-radius); background:transparent; color:var(--accent-main); font:600 11px/20px system-ui,-apple-system,"Segoe UI",sans-serif; text-align:left; }
 .embedded-image-manager .media-floor-create:hover:not(:disabled),.embedded-image-manager .media-floor-create:focus-visible { background:color-mix(in srgb,var(--accent-main) 9%,var(--surface-raised)); }
 .embedded-image-manager .media-floor-create-icon { display:grid; place-items:center; width:22px; height:22px; flex:0 0 22px; border:1px solid currentColor; border-radius:50%; line-height:0; }
 .embedded-image-manager .media-floor-create-icon svg { width:13px; height:13px; margin:0; }
 .embedded-image-manager .image-gallery,.embedded-image-manager .image-manager-empty { background:var(--media-surface); }
 .embedded-image-manager .image-dropzone { display:grid; place-items:center; align-content:center; }
+
+/* Product mark used by the bootstrap gate. */
+.login-gate-icon { display:block; width:44px; height:44px; object-fit:cover; border-radius:var(--ui-radius); background:transparent; }
 
 /* The inspector header belongs to the inspector surface. Only the editable body is raised. */
 .resource-inspector .resource-detail.catalog-resource { border:0; border-radius:0; background:transparent; box-shadow:none; }

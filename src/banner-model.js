@@ -59,7 +59,7 @@ export const SYSTEM_UNCATEGORIZED_KEY = '__system_uncategorized__';
            closeStack(suffixStack, token, '后缀目录', errors);
          } else if (token.feature === 'text') {
            currentNameToken = token;
-           const item = extractTextResource(bbcode, line, lineInfo, token, prefixStack, suffixStack, resourceSeq++);
+           const item = extractTextResource(bbcode, token, prefixStack, suffixStack, resourceSeq++);
            resources.push(item);
            consumed.push(item.range);
          } else if (token.feature === 'attr') {
@@ -341,19 +341,25 @@ export const SYSTEM_UNCATEGORIZED_KEY = '__system_uncategorized__';
    }
  }
 
- function extractTextResource(bbcode, line, lineInfo, token, prefixStack, suffixStack, seq) {
-   const localTokenStart = token.range.start - lineInfo.offset;
-   const localStart = token.range.end - lineInfo.offset;
-   const openStyles = collectOpenStyleTags(line.slice(0, localTokenStart), lineInfo.offset);
+ function extractTextResource(bbcode, token, prefixStack, suffixStack, seq) {
+   // TextSlot values are allowed to span source lines. The old line-scoped lookup
+   // treated a newline before [/style] as a missing container and exposed an empty
+   // editor field. Scan from the document start so nested styles retain their
+   // actual depth, then find the matching closing style in the full document.
+   const openStyles = collectOpenStyleTags(bbcode.slice(0, token.range.start), 0);
    const valueStart = token.range.end;
-   const valueEndLocal = findTextContainerEnd(line, localStart, openStyles.length);
-   const valueEnd = valueEndLocal === -1 ? valueStart : lineInfo.offset + valueEndLocal;
+   const valueEnd = findTextContainerEnd(bbcode, valueStart, openStyles.length);
    const item = createBaseResource('text', '\u6587\u672c', token, prefixStack, suffixStack, seq);
    item.value = bbcode.slice(valueStart, valueEnd);
    item.valueRange = { start: valueStart, end: valueEnd };
    item.range = { start: token.range.start, end: valueEnd };
    item.textStyles = extractTextStyleFields(openStyles);
-   if (valueEndLocal === -1) item.errors.push('\u672a\u627e\u5230\u5305\u88f9\u6587\u672c\u7684 style \u95ed\u5408\u6807\u7b7e');
+   if (valueEnd === -1) {
+     item.value = '';
+     item.valueRange = { start: valueStart, end: valueStart };
+     item.range = { start: token.range.start, end: valueStart };
+     item.errors.push('\u672a\u627e\u5230\u5305\u88f9\u6587\u672c\u7684 style \u95ed\u5408\u6807\u7b7e');
+   }
    return item;
  }
 
@@ -368,13 +374,13 @@ export const SYSTEM_UNCATEGORIZED_KEY = '__system_uncategorized__';
    return stack;
  }
 
- function findTextContainerEnd(line, localStart, initialDepth) {
+ function findTextContainerEnd(text, start, initialDepth) {
    if (!initialDepth) return -1;
    const regex = /\[(\/?)style(?:\s+[^\]]*)?\]/gi;
-   regex.lastIndex = localStart;
+   regex.lastIndex = start;
    let depth = initialDepth;
    let match;
-   while ((match = regex.exec(line))) {
+   while ((match = regex.exec(text))) {
      if (match[1]) {
        depth -= 1;
        if (depth < initialDepth) return match.index;

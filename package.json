@@ -1,7 +1,7 @@
 {
   "name": "nga-bbcode-preview",
   "productName": "NGA Banner Editor",
-  "version": "1.1.0",
+  "version": "1.1.2",
   "private": true,
   "description": "Local Electron GUI for previewing NGA BBCode.",
   "main": "src/main.js",

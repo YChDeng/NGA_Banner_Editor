@@ -31,6 +31,7 @@ import {
   const SORT_STORAGE_KEY = 'resourceSortMode';
   const SIMPLE_SORT_STORAGE_KEY = 'simpleResourceSortMode';
   const SAVED_POSTS_STORAGE_KEY = 'savedPostsV1';
+  const SAVED_POSTS_STORAGE_VERSION = 2;
   const LAST_WORKSPACE_STORAGE_KEY = 'lastWorkspaceV1';
   const SORT_MODES = new Set(['default', 'name-asc', 'name-desc']);
   const APP_ICONS = {
@@ -540,21 +541,38 @@ import {
     return { id: String(item.id || savedPostId(index)), title, bannerUrl, imageUrl };
   }
 
+  function savedPostTitleKey(item) {
+    return String(item && item.title || '').toLocaleLowerCase('zh-Hans-CN');
+  }
+
+  function mergeSavedPostsWithDefaults(items) {
+    const existing = items.map(normalizeSavedPost).filter(Boolean);
+    const fixed = defaultSavedPosts.map(normalizeSavedPost).filter(Boolean);
+    const byTitle = new Map(existing.map((item) => [savedPostTitleKey(item), item]));
+    const fixedKeys = new Set(fixed.map(savedPostTitleKey));
+    return fixed.map((item) => byTitle.get(savedPostTitleKey(item)) || item)
+      .concat(existing.filter((item) => !fixedKeys.has(savedPostTitleKey(item))));
+  }
+
   function readSavedPosts() {
     const stored = localStorage.getItem(SAVED_POSTS_STORAGE_KEY);
     if (stored === null) {
       const seeded = defaultSavedPosts.map(normalizeSavedPost).filter(Boolean);
-      localStorage.setItem(SAVED_POSTS_STORAGE_KEY, JSON.stringify({ version: 1, items: seeded }));
+      localStorage.setItem(SAVED_POSTS_STORAGE_KEY, JSON.stringify({ version: SAVED_POSTS_STORAGE_VERSION, items: seeded }));
       return seeded;
     }
     try {
       const parsed = JSON.parse(stored);
-      return (Array.isArray(parsed?.items) ? parsed.items : []).map(normalizeSavedPost).filter(Boolean);
+      const items = (Array.isArray(parsed?.items) ? parsed.items : []).map(normalizeSavedPost).filter(Boolean);
+      if (parsed?.version === SAVED_POSTS_STORAGE_VERSION) return items;
+      const migrated = mergeSavedPostsWithDefaults(items);
+      localStorage.setItem(SAVED_POSTS_STORAGE_KEY, JSON.stringify({ version: SAVED_POSTS_STORAGE_VERSION, items: migrated }));
+      return migrated;
     } catch { return []; }
   }
 
   function writeSavedPosts() {
-    localStorage.setItem(SAVED_POSTS_STORAGE_KEY, JSON.stringify({ version: 1, items: savedPosts }));
+    localStorage.setItem(SAVED_POSTS_STORAGE_KEY, JSON.stringify({ version: SAVED_POSTS_STORAGE_VERSION, items: savedPosts }));
   }
 
   function renderSavedPosts() {

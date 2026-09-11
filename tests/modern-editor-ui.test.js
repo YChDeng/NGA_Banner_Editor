@@ -51,8 +51,10 @@ test('quick sorting, common posts, export, browser actions and workspace restore
   assert.match(preload, /exportPost: \(payload\) => ipcRenderer\.invoke\('post:export', payload\)/);
   assert.match(main, /ipcMain\.handle\('post:export'/);
   assert.match(imageManager, /openExternalButton.*api\.openExternal/s);
-  assert.deepEqual(defaults.map((item) => item.title), ['鸣潮', '星塔旅人', '手综', '游综']);
+  assert.deepEqual(defaults.map((item) => item.title), ['鸣潮', '星塔旅人', '棕色尘埃2', '二重螺旋', '手综', '游综']);
   assert.match(renderer, /SAVED_POSTS_STORAGE_KEY = 'savedPostsV1'/);
+  assert.match(renderer, /SAVED_POSTS_STORAGE_VERSION = 2/);
+  assert.match(renderer, /mergeSavedPostsWithDefaults/);
   assert.match(renderer, /LAST_WORKSPACE_STORAGE_KEY = 'lastWorkspaceV1'/);
   assert.match(renderer, /async function restoreLastWorkspace/);
   assert.match(renderer, /await importBannerPost\(workspace\.bannerUrl\)[\s\S]*requestMediaPostLoad\(workspace\.imageUrl\)/);
@@ -1299,6 +1301,8 @@ test('media floor switching is permission-lazy, ordered, and cancellable', () =>
   assert.match(manager,/floorState\.floors\.filter/);
   assert.match(html,/搜索楼层、作者或标题/);
   assert.match(manager,/\$\{floor\.label\} \$\{floor\.authorName \|\| ''\} \$\{floor\.lou\} \$\{floorSubject\(floor\)\}/);
+  assert.match(manager,/class="media-floor-author"/);
+  assert.match(manager,/class="media-floor-by">by<\/span>/);
   assert.match(manager,/class="media-floor-subject"/);
   assert.match(manager,/renderFloorList\(\)/);
 });
@@ -1586,6 +1590,9 @@ test('final chrome aligns status, floor controls, dropzone, and media surfaces',
   assert.match(chrome,/\.statusbar \{[^}]*align-items:center[^}]*font:12px\/24px/);
   assert.match(chrome,/\.statusbar \.statusbar-item,\.statusbar \.statusbar-message \{[^}]*display:flex[^}]*align-items:center[^}]*font-size:12px[^}]*line-height:24px/);
   assert.match(chrome,/\.media-floor-trigger,\.embedded-image-manager \.media-floor-option \{ font-size:11px; \}/);
+  assert.match(chrome,/\.media-floor-option \.media-floor-author \{[^}]*font-weight:400/);
+  assert.match(chrome,/\.media-floor-option \.media-floor-subject \{[^}]*font-weight:500/);
+  assert.match(chrome,/\.media-floor-by \{[^}]*font-size:9px/);
   assert.match(chrome,/\.image-dropzone \{ display:grid; place-items:center; align-content:center; \}/);
   assert.match(chrome,/--media-surface:color-mix\(in srgb,var\(--surface-subtle\) 60%,var\(--surface-raised\)\)/);
   assert.match(chrome,/\.image-gallery,\.embedded-image-manager \.image-manager-empty \{ background:var\(--media-surface\); \}/);
