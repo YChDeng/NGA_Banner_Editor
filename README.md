@@ -108,7 +108,14 @@ NGA 删除附件时可能短暂产生文件名最后一个字符变为下划线�
 [comment // $名称!属性]
 [comment // $#图片名称!图片 = 默认图片URL]
 [comment // $#图片素材库 = https://bbs.nga.cn/read.php?tid=123456]
+[comment // $#list = bbs.nga.cn/read.php?pid=883861322]
+[comment // $#title_in_list = 具体介绍]
+[comment // $#new_in_list = head]
 ```
+
+`#list` 与 `#title_in_list` 必须同时声明且值非空，否则源码会提示错误并阻止发布。发布修改或发布为新主题成功后，编辑器读取列表帖，新增一行 `[url=本次发布的帖子地址]列表标题[/url]`。可选的 `#new_in_list = head` 将新项放在正文头部，`tail` 放在尾部，省略时默认 `tail`；其他值或未同时提供两条必要声明时阻止发布。已存在相同帖子地址时不重复添加，也不移动或改写原列表项。列表标题取 `#title_in_list` 指向的文本插槽，同名时使用源码中最后一个；列表帖需要当前账号有编辑权限。列表更新失败不撤销原帖发布，会单独提示失败原因，不能因此重复发布新主题。
+
+文本插槽在关闭包裹它的最内层格式标签（如 `style`、`b`、`align`、`font`、`color`）时结束。文本值过滤 `[comment 名称]` 与 `[/comment 名称]`，但编辑或清空文本不会删除源码中的这些标记。
 
 完整语法请阅读 [Block/Slot 扩展语法规范](docs/extension-syntax.md)；模型对象、身份、范围和写回机制请阅读 [Banner Block/Slot 数据模型](docs/data-model.md)。
 

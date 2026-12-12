@@ -35,6 +35,17 @@ function comment(text, start, end, out) {
   add(out, a, a + 1, 'commentMarker');
   a++;
   while (a < b && /\s/.test(text[a])) a++;
+  const listDirective = /^#(list|title_in_list|new_in_list)\s*=\s*(.*)$/i.exec(text.slice(a, b));
+  if (listDirective) {
+    add(out, a, a + 1, 'commentMarker');
+    add(out, a + 1, a + 1 + listDirective[1].length, 'commentName');
+    const eq = text.indexOf('=', a + 1 + listDirective[1].length);
+    add(out, eq, eq + 1, 'commentMarker');
+    let valueStart = eq + 1;
+    while (valueStart < b && /\s/.test(text[valueStart])) valueStart++;
+    add(out, valueStart, b, listDirective[1].toLowerCase() === 'list' ? 'url' : 'commentName');
+    return true;
+  }
   const mediaPost = /^#图片素材库\s*=\s*(.*)$/.exec(text.slice(a, b));
   if (mediaPost) {
     add(out, a, a + 1, 'commentMarker');

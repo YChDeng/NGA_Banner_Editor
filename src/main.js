@@ -6,6 +6,10 @@ const { attachmentState, buildAttachmentCatalog, buildMediaView, mergeAttachment
 const { mergeFloors, pageInfo, replyCreationResult, rowsFromPayload, updateFloorSubject } = require('./media-floor-domain');
 const { normalizeExternalUrl } = require('./external-link-domain');
 const { topicPinParams } = require('./topic-pin-domain');
+const { topicCategories, topicColorParams, topicColorSettings, topicColorResult } = require('./topic-tools-domain');
+const { postPublicationResult } = require('./post-publication-domain');
+const { collectionFromData } = require('./post-collection-domain');
+const { preparePostList, updatePostList } = require('./post-list-domain');
 const { extractBoardBannerHref } = require('./board-banner-domain');
 const { createNgaClient, decodeNgaEditText, formatNgaValue, isAuthenticationRejection, parseNgaPayload, parsePostUrl } = require('./nga-client');
 const { createSaveCoordinator, retryDelay } = require('./save-coordinator');
@@ -391,6 +395,9 @@ async function getPostContext(parsed, options = {}) {
     requestedUrl: parsed.requestedUrl || parsed.originalUrl,
     action: data.action || parsed.action,
     fid: Number(data.fid || (data.__T && data.__T.fid) || (data.__F && data.__F.fid) || parsed.fid || 0),
+    // A new form must confirm its destination itself, not inherit the requested STID.
+    stid: collectionFromData(data, parsed.action === 'new' ? {} : parsed).stid,
+    collectionSubject: decodeNgaEditText(data.__ST?.subject || '').trim(),
     tid: Number(data.tid || parsed.tid || 0),
     pid: Number(data.pid || parsed.pid || 0),
     subject: decodeNgaEditText(data.subject).trim(),
@@ -501,6 +508,18 @@ async function refreshPostContext(context, trace, reason) {
   return refreshed;
 }
 
+async function submitPost(params, signal) {
+  await waitForSaveCooldown(++saveTraceSequence);
+  const response = await requestJson(getNgaSession(), BBS_ORIGIN + '/post.php', {
+    ...params, nojump: 1, lite: 'htmljs', step: 2
+  }, signal, { keepEmptyKeys: ['post_subject'] });
+  const publication = postPublicationResult(response);
+  console.info('[nga-publish-response]', JSON.stringify({ action: params.action, ok: publication.ok, ...publication.diagnostic }));
+  if (publication.ok) startSaveCooldown(DEFAULT_POST_SAVE_COOLDOWN_MS, 'save-success');
+  else if (publication.code === 39) startSaveCooldown(retryDelay(publication.message), 'rate-limit');
+  return publication;
+}
+
 async function saveContext(context, content, recovery, signal) {
   if (!context) throw new Error('\u8fd9\u4efd\u56fe\u7247\u6570\u636e\u65e0\u6cd5\u8bc6\u522b');
   const state = recovery || { trace: ++saveTraceSequence, attempts: 0, rateLimitRetries: 0, rateLimitRefreshes: 0, invalidFidRefreshes: 0, strategy: 'initial', subjectOverride: context.subject };
@@ -514,26 +533,21 @@ async function saveContext(context, content, recovery, signal) {
   }
   state.attempts += 1;
   saveLog(state.trace, 'attempt', { attempt: state.attempts, strategy: state.strategy, tid: working.tid, pid: working.pid, fid: working.fid });
-  const response = await requestJson(getNgaSession(), BBS_ORIGIN + '/post.php', {
+  const publication = await submitPost({
     action: 'modify', fid: working.fid, tid: working.tid, pid: working.pid,
     post_subject: working.subject, post_content: content,
-    attachments: working.attachmentsValue, attachments_check: working.attachmentsCheckValue,
-    nojump: 1, lite: 'htmljs', step: 2
-  }, signal, { keepEmptyKeys: ['post_subject'] });
-  const message = response.data && response.data.__MESSAGE;
-  if (message && !message[0]) {
-    startSaveCooldown(DEFAULT_POST_SAVE_COOLDOWN_MS, 'save-success');
+    attachments: working.attachmentsValue, attachments_check: working.attachmentsCheckValue
+  }, signal);
+  if (publication.ok) {
     saveLog(state.trace, 'success', { attempt: state.attempts, strategy: state.strategy, cooldownMs: DEFAULT_POST_SAVE_COOLDOWN_MS, tid: working.tid, pid: working.pid, fid: working.fid });
-    return { context: { ...working, content }, result: { ok: true, message: String(message[1] || '\u4fdd\u5b58\u6210\u529f'), redirectUrl: message[6] ? String(message[6]) : undefined } };
+    return { context: { ...working, content }, result: { ok: true, message: publication.message, redirectUrl: publication.redirectUrl } };
   }
-  const errorText = responseError(response) || '\u4fdd\u5b58\u5931\u8d25';
-  const codeMatch = errorText.match(/^(\d+):/);
-  const code = codeMatch ? Number(codeMatch[1]) : 0;
+  const errorText = publication.message;
+  const code = publication.code;
   saveLog(state.trace, 'business-error', { attempt: state.attempts, strategy: state.strategy, code, tid: working.tid, pid: working.pid, fid: working.fid });
   if (code === 39 && state.rateLimitRetries < 1) {
     state.rateLimitRetries += 1;
     const waitMs = retryDelay(errorText);
-    startSaveCooldown(waitMs, 'rate-limit');
     saveLog(state.trace, 'rate-limit-freeze', { waitMs, retry: state.rateLimitRetries });
     await waitForSaveCooldown(state.trace);
     if (state.rateLimitRefreshes < 1) {
@@ -553,12 +567,77 @@ async function saveContext(context, content, recovery, signal) {
   throw new Error(errorText);
 }
 
+async function getPublishBoard() {
+  if (!mainPostContext) throw new Error('请先打开帖子');
+  const context = mainPostContext;
+  const response = await requestJson(getNgaSession(), BBS_ORIGIN + '/read.php', { tid: context.tid, __output: 1 });
+  if (response.error) throw new Error(formatNgaValue(response.error));
+  const data = response.data || {};
+  const fid = Number(data.__T?.fid || data.__F?.fid || context.fid);
+  if (!Number.isInteger(fid) || !fid) throw new Error('无法获取帖子所在版面');
+  const { stid } = collectionFromData(data, context);
+  const board = await requestJson(getNgaSession(), BBS_ORIGIN + '/thread.php', { fid, __output: 1 });
+  if (board.error) throw new Error(formatNgaValue(board.error));
+  const name = decodeNgaEditText(board.data?.__F?.name || data.__F?.name || '').trim();
+  if (!name) throw new Error('无法读取版面名称，请稍后重试');
+  if (!stid) return { fid, name, stid: 0 };
+  // thread.php prioritizes fid when both are present; request the collection alone.
+  const collection = await requestJson(getNgaSession(), BBS_ORIGIN + '/thread.php', { stid, __output: 1 });
+  if (collection.error) throw new Error(formatNgaValue(collection.error));
+  const collectionForum = collection.data?.__F;
+  if (Number(collectionForum?.set_topic_tid) !== stid || Number(collectionForum?.fid) !== fid) {
+    throw new Error('无法确认帖子所属集合，请稍后重试；不会改发到父版面');
+  }
+  // __T is a topic list here, not the header returned by read.php.
+  const collectionName = decodeNgaEditText(collectionForum.set_topic_subject || '').trim() || '集合';
+  return { fid, name, stid, collectionName };
+}
+
+async function publishNewTopic(content, subject) {
+  const title = String(subject || '').trim();
+  if (!title || title.length > 100) throw new Error('新主题标题不能为空且不能超过 100 个字符');
+  await validatePostListBeforePublish(content);
+  const board = await getPublishBoard();
+  await waitForSaveCooldown(++saveTraceSequence);
+  // Fetch a fresh new-topic form: editing permissions do not imply permission to create topics.
+  const form = await getPostContext({ action: 'new', fid: board.fid, ...(board.stid ? { stid: board.stid } : {}) });
+  if (board.stid && Number(form.stid) !== Number(board.stid)) throw new Error('新帖编辑页未确认目标集合，请重新读取原帖后重试；不会改发到父版面');
+  const publication = await submitPost({
+    action: 'new', fid: board.fid, ...(board.stid ? { stid: board.stid } : {}), auth: form.auth, post_subject: title,
+    post_content: String(content)
+  });
+  if (!publication.ok) throw new Error(publication.message);
+  const destination = board.stid ? board.name + ' / ' + board.collectionName + '（fid=' + board.fid + '，stid=' + board.stid + '）' : board.name + '（fid=' + board.fid + '）';
+  const listUpdate = await updatePublishedPostList(content, publication.redirectUrl);
+  const result = { ok: true, switched: false, message: '已发布新主题到 ' + destination + (listUpdate.message ? '；' + listUpdate.message : ''), redirectUrl: publication.redirectUrl, board, listUpdate };
+  // Publication is irreversible. A missing URL or a failed reload must not be reported
+  // as a failed submission (and must never cause another new-topic request).
+  try {
+    if (!publication.redirectUrl) throw new Error('NGA 未返回新主题地址');
+    const url = new URL(publication.redirectUrl, BBS_ORIGIN);
+    if (!['http:', 'https:'].includes(url.protocol) ||
+        !['bbs.nga.cn', 'nga.178.com', 'bbs.ngacn.cc'].includes(url.hostname.toLowerCase()) ||
+        url.username || url.password || url.port || url.pathname !== '/read.php') {
+      throw new Error('NGA 返回的新主题地址无效');
+    }
+    const parsed = parsePostUrl(url.href);
+    if (!parsed.tid || parsed.pid || parsed.action !== 'modify') throw new Error('NGA 返回的地址不是新主题主楼');
+    const context = await openEditablePostContext(parsed);
+    if (Number(context.tid) !== Number(parsed.tid) || Number(context.pid || 0) !== 0) throw new Error('读取的帖子与新主题不一致');
+    mainPostContext = { ...context, requestedUrl: url.href, originalUrl: url.href };
+    return { ...result, switched: true, context: mainPostContext, redirectUrl: url.href, message: result.message + '，已切换到新主题' };
+  } catch (error) {
+    return { ...result, message: result.message + '，但未能切换：' + error.message + '。请勿重复发布；请打开新主题继续编辑。' };
+  }
+}
+
 async function savePost(content, subject) {
   if (!mainPostContext) throw new Error('\u8bf7\u5148\u5bfc\u5165\u7248\u5934\u5e16\u5b50');
   const topic = mainPostContext.pid != null && Number(mainPostContext.pid) === 0;
   const nextSubject = String(subject == null ? mainPostContext.subject || '' : subject).trim();
   if (nextSubject.length > 100) throw new Error('\u5e16\u5b50\u6807\u9898\u4e0d\u80fd\u8d85\u8fc7 100 \u4e2a\u5b57\u7b26');
   if (topic && !nextSubject) throw new Error('\u4e3b\u9898\u6807\u9898\u4e0d\u80fd\u4e3a\u7a7a');
+  await validatePostListBeforePublish(content);
   const working = { ...mainPostContext, subject: nextSubject, ...(topic ? { threadSubject: nextSubject } : {}) };
   const saved = await saveContext(working, content);
   mainPostContext = saved.context;
@@ -575,7 +654,21 @@ async function savePost(content, subject) {
       imagePostContext = { ...imagePostContext, subject: mainPostContext.subject };
     }
   }
-  return { ...saved.result, subject: mainPostContext.subject, threadSubject: mainPostContext.threadSubject };
+  const listUpdate = await updatePublishedPostList(content, BBS_ORIGIN + '/read.php?tid=' + mainPostContext.tid + (mainPostContext.pid ? '&pid=' + mainPostContext.pid : ''));
+  return { ...saved.result, message: saved.result.message + (listUpdate.message ? '；' + listUpdate.message : ''), subject: mainPostContext.subject, threadSubject: mainPostContext.threadSubject, listUpdate };
+}
+
+async function updatePublishedPostList(content, publishedUrl) {
+  return updatePostList({
+    content, publishedUrl,
+    buildModel: async (text) => (await import('./banner-model.js')).buildBannerModel(text),
+    loadContext: async (href) => openEditablePostContext(parsePostUrl(href)),
+    saveContext: (context, text) => saveContext(context, text)
+  });
+}
+
+async function validatePostListBeforePublish(content) {
+  return preparePostList(content, async (text) => (await import('./banner-model.js')).buildBannerModel(text));
 }
 
 async function setTopicPin(settings) {
@@ -593,6 +686,41 @@ async function setTopicPin(settings) {
   const errorText = responseError(response);
   if (errorText && !/^(?:0\s*:\s*)?(?:操作|设置)?成功[。！!]?$/.test(errorText)) throw new Error(errorText);
   return { ok: true, message: '置顶设置已更新' };
+}
+
+async function getTopicCategories() {
+  if (!mainPostContext) throw new Error('请先打开帖子');
+  const context = mainPostContext;
+  // Categories belong to the parent forum, independently of collection metadata.
+  const fid = Number(context.fid);
+  if (!Number.isSafeInteger(fid) || !fid) throw new Error('无法获取帖子所在版面，请重新读取帖子');
+  const board = { fid, name: decodeNgaEditText(context.raw?.__F?.name || '').trim() || '版面' };
+  const response = await requestJson(getNgaSession(), BBS_ORIGIN + '/nuke.php', {
+    __lib: 'topic_key', __act: 'get', raw: 1, fid: board.fid, time: Math.floor(Date.now() / 3600000)
+  });
+  return { tid: context.tid, pid: context.pid, board, categories: topicCategories(response) };
+}
+
+async function getTopicColor() {
+  if (!mainPostContext || Number(mainPostContext.pid || 0) !== 0) throw new Error('标题样式仅适用于主题主楼');
+  const tid = mainPostContext.tid;
+  const response = await requestJson(getNgaSession(), BBS_ORIGIN + '/read.php', { tid, __output: 1 });
+  if (response.error) throw new Error(formatNgaValue(response.error));
+  if (!response.data?.__T) throw new Error('无法读取主题的标题样式');
+  return { tid, fid: Number(response.data.__T.fid || mainPostContext.fid || 0), settings: topicColorSettings(response.data.__T) };
+}
+
+async function setTopicColor(settings) {
+  if (!mainPostContext || Number(mainPostContext.pid || 0) !== 0) throw new Error('标题样式仅适用于主题主楼');
+  if (Number(settings?.tid) !== Number(mainPostContext.tid)) throw new Error('当前帖子已变化，请重新打开标题样式设置');
+  const params = topicColorParams(settings);
+  const response = await requestJson(getNgaSession(), BBS_ORIGIN + '/nuke.php', {
+    __lib: 'topic_color', __act: 'set', tid: mainPostContext.tid, ...params, __output: 3
+  }, undefined, { keepEmptyKeys: ['font'], allowHttpError: false });
+  const result = topicColorResult(response);
+  console.info('[nga-topic-style-response]', JSON.stringify({ confirmed: result.confirmed, rejected: !result.ok, keys: Object.keys(response || {}), dataType: typeof response?.data, dataKeys: response?.data && typeof response.data === 'object' ? Object.keys(response.data).slice(0, 12) : [] }));
+  if (!result.ok) throw new Error(result.message);
+  return { ok: true, confirmed: result.confirmed, message: '已提交标题样式修改' };
 }
 
 function samePost(left, right) {
@@ -1246,8 +1374,16 @@ ipcMain.handle('post:load', async (_event, postUrl) => {
     }
   });
 });
-ipcMain.handle('post:save', async (_event, content, subject) => { await requireNgaAuth(); return savePost(content, subject); });
+ipcMain.handle('post:save', async (_event, content, subject) => { await requireNgaAuth(); return enqueueImageMutation('publish-modify', () => savePost(content, subject)); });
+ipcMain.handle('post:publish-board', async () => { await requireNgaAuth(); return getPublishBoard(); });
+ipcMain.handle('post:publish-new', async (_event, content, subject) => {
+  await requireNgaAuth();
+  return enqueueImageMutation('publish-new', () => publishNewTopic(content, subject));
+});
 ipcMain.handle('post:set-pin', async (_event, settings) => { await requireNgaAuth(); return setTopicPin(settings); });
+ipcMain.handle('post:categories', async () => { await requireNgaAuth(); return getTopicCategories(); });
+ipcMain.handle('post:get-color', async () => { await requireNgaAuth(); return getTopicColor(); });
+ipcMain.handle('post:set-color', async (_event, settings) => { await requireNgaAuth(); return enqueueImageMutation('topic-color', () => setTopicColor(settings)); });
 ipcMain.handle('post:unload', async () => {
   await requireNgaAuth();
   // Staged image-post edits are the only thing that must reach NGA before the contexts go away.

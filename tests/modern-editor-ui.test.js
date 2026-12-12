@@ -22,7 +22,7 @@ const compactHtml=fs.readFileSync('src/index.html','utf8'),compactCss=readStyles
 
 const imageCss=fs.readFileSync('src/image-manager.css','utf8');assert.match(imageCss,/\.image-gallery \.preview \{[^}]*display:flex[^}]*height:112px/);assert.match(imageCss,/\.image-gallery \.preview img \{[^}]*max-width:100%[^}]*max-height:100%/);assert.match(compactCss,/resource-tooltip img[^}]*max-width:100%[^}]*max-height:132px/);assert.match(compactManager,/hideHoverPreview\(\);\n    window\.__ngaImageDragActive = true/);assert.match(compactRenderer,/if\(!target\)\{event\.dataTransfer\.dropEffect='none';return;\}/);
 
-const previewRenderer=fs.readFileSync('src/renderer.js','utf8');assert.match(previewRenderer,/opt:4\|1\|32768/);assert.doesNotMatch(previewRenderer,/opt:4\|1\|16\|32768/);assert.doesNotMatch(previewRenderer,/inTopImg:\[0,0\]/);
+const previewRenderer=fs.readFileSync('src/renderer.js','utf8');assert.match(previewRenderer,/opt:1\|32768/);assert.doesNotMatch(previewRenderer,/opt:4\|1/);assert.doesNotMatch(previewRenderer,/opt:4\|1\|16\|32768/);assert.doesNotMatch(previewRenderer,/inTopImg:\[0,0\]/);
 
 test('numeric style controls support thousandth precision', () => {
   const renderer=fs.readFileSync('src/renderer.js','utf8');
@@ -45,7 +45,7 @@ test('quick sorting, common posts, export, browser actions and workspace restore
   assert.match(html, /id="exportPost"[^>]*title="导出帖子代码到本地"/);
   assert.match(html, /id="exportPost" class="banner-action toolbar-icon-action"[^>]*aria-label="导出帖子"[^>]*><i[^>]*data-lucide="download"[^>]*><\/i><\/button>/);
   assert.match(html, /id="openBannerExternal"[^>]*title="在浏览器中打开"/);
-  assert.match(html, /id="reimportPost" class="banner-action toolbar-icon-action"[^>]*aria-label="重新读取"[^>]*><i[^>]*data-lucide="refresh-cw"[^>]*><\/i><\/button>/);
+  assert.match(html, /id="reimportPost" class="banner-action toolbar-icon-action"[^>]*aria-label="重新读取帖子"[^>]*><i[^>]*data-lucide="refresh-cw"[^>]*><\/i><\/button>/);
   assert.match(html, /id="openImageExternal"[^>]*title="在浏览器中打开"/);
   assert.match(html, /id="imageManagerChange"[^>]*title="打开帖子"/);
   assert.match(preload, /exportPost: \(payload\) => ipcRenderer\.invoke\('post:export', payload\)/);
@@ -1413,7 +1413,7 @@ test('current toolbar, reply titles, and image header use the new explicit layou
   const chrome=fs.readFileSync('src/app.css','utf8');
   const renderer=fs.readFileSync('src/renderer.js','utf8');
   const manager=fs.readFileSync('src/image-manager.js','utf8');
-  assert.match(html,/class="toolbar-actions"[\s\S]*id="changePost"[\s\S]*id="bannerSubjectDisplay"[\s\S]*id="bannerSubjectInput"[\s\S]*id="reimportPost"[\s\S]*id="savePost"[\s\S]*id="setTopicPin"/);
+  assert.match(html,/class="toolbar-actions"[\s\S]*id="changePost"[\s\S]*id="openBannerExternal"[\s\S]*id="reimportPost"[\s\S]*id="bannerSubjectDisplay"[\s\S]*id="bannerSubjectInput"[\s\S]*id="savePost"[\s\S]*id="setTopicPin"/);
   assert.doesNotMatch(html,/id="savePost"[^>]*is-primary/);
   assert.doesNotMatch(html,/id="undoWorkspace"/);
   assert.match(chrome,/\.editor-tab\.is-active::after[^}]*bottom:0[^}]*height:2px/);

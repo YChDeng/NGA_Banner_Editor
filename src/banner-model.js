@@ -1,6 +1,8 @@
 import {hashText} from './catalog-guards.js';
 import {buildLineIndex,lineNumberAt,mergeIntervals,overlapsIntervals} from './catalog-helpers.js';
 import {isBbcodeTagName,isStyleAttributeName} from './tokenizer.js';
+import {findTextContainerEnd,stripTextComments} from './text-slot-content.js';
+import postListDomain from './post-list-domain.js';
 
 export const UNCATEGORIZED = '未分类';
 export const SYSTEM_UNCATEGORIZED_KEY = '__system_uncategorized__';
@@ -47,7 +49,7 @@ export const SYSTEM_UNCATEGORIZED_KEY = '__system_uncategorized__';
      events.forEach(function (event) {
        if (event.kind === 'comment') {
          const token = event.token;
-         if (token.mode === 'imageDefault' || token.mode === 'imageSourcePost') {
+         if (token.mode === 'imageDefault' || token.mode === 'imageSourcePost' || token.mode === 'postList') {
            return;
          } else if (token.mode === 'prefixOpen') {
            prefixStack.push(token);
@@ -147,7 +149,9 @@ export const SYSTEM_UNCATEGORIZED_KEY = '__system_uncategorized__';
    const imageDefaultMatch = /^#([^!\]=]+)!图片\s*=\s*(.*)$/.exec(content);
    let defaultValue = '';
    let postUrl = '';
-   if (mediaPostMatch) {
+   if (/^#(?:list|title_in_list|new_in_list)\s*=/i.test(content)) {
+     mode = 'postList';
+   } else if (mediaPostMatch) {
      mode = 'imageSourcePost';
      nameStartRel = 1;
      nameEndRel = 1 + '图片素材库'.length;
@@ -342,15 +346,14 @@ export const SYSTEM_UNCATEGORIZED_KEY = '__system_uncategorized__';
  }
 
  function extractTextResource(bbcode, token, prefixStack, suffixStack, seq) {
-   // TextSlot values are allowed to span source lines. The old line-scoped lookup
-   // treated a newline before [/style] as a missing container and exposed an empty
-   // editor field. Scan from the document start so nested styles retain their
-   // actual depth, then find the matching closing style in the full document.
+   // Scan the full document so multiline values and the innermost wrapping
+   // formatting tag retain their correct boundary. Styles still supply fields.
    const openStyles = collectOpenStyleTags(bbcode.slice(0, token.range.start), 0);
    const valueStart = token.range.end;
-   const valueEnd = findTextContainerEnd(bbcode, valueStart, openStyles.length);
+   const valueEnd = findTextContainerEnd(bbcode, token.range.start, valueStart);
    const item = createBaseResource('text', '\u6587\u672c', token, prefixStack, suffixStack, seq);
-   item.value = bbcode.slice(valueStart, valueEnd);
+   item.valueSource = valueEnd < 0 ? '' : bbcode.slice(valueStart, valueEnd);
+   item.value = stripTextComments(item.valueSource);
    item.valueRange = { start: valueStart, end: valueEnd };
    item.range = { start: token.range.start, end: valueEnd };
    item.textStyles = extractTextStyleFields(openStyles);
@@ -358,7 +361,7 @@ export const SYSTEM_UNCATEGORIZED_KEY = '__system_uncategorized__';
      item.value = '';
      item.valueRange = { start: valueStart, end: valueStart };
      item.range = { start: token.range.start, end: valueStart };
-     item.errors.push('\u672a\u627e\u5230\u5305\u88f9\u6587\u672c\u7684 style \u95ed\u5408\u6807\u7b7e');
+     item.errors.push('未找到包裹文本的闭合标签');
    }
    return item;
  }
@@ -374,23 +377,6 @@ export const SYSTEM_UNCATEGORIZED_KEY = '__system_uncategorized__';
    return stack;
  }
 
- function findTextContainerEnd(text, start, initialDepth) {
-   if (!initialDepth) return -1;
-   const regex = /\[(\/?)style(?:\s+[^\]]*)?\]/gi;
-   regex.lastIndex = start;
-   let depth = initialDepth;
-   let match;
-   while ((match = regex.exec(text))) {
-     if (match[1]) {
-       depth -= 1;
-       if (depth < initialDepth) return match.index;
-     } else {
-       depth += 1;
-     }
-   }
-   return -1;
- }
-
  function extractTextStyleFields(openStyles) {
    const fields = [];
    openStyles.forEach(function (style) {
@@ -399,10 +385,16 @@ export const SYSTEM_UNCATEGORIZED_KEY = '__system_uncategorized__';
        const key = tokens[index].value.toLowerCase();
        const value = tokens[index + 1];
        if (key === 'color' && value && /^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(value.value)) {
-         fields.push({ key: 'color', label: '\u6587\u5b57\u989c\u8272', value: value.value, range: value.range, kind: 'color' });
+         const field = { key: 'color', label: '\u6587\u5b57\u989c\u8272', value: value.value, range: value.range, kind: 'color' };
+         const previous = fields.findIndex(function (item) { return item.key === field.key; });
+         if (previous >= 0) fields[previous] = field;
+         else fields.push(field);
          index += 1;
        } else if (key === 'font' && value && /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(value.value) && Number(value.value) > 0) {
-         fields.push({ key: 'font', label: '\u5b57\u53f7 (em)', value: value.value, range: value.range, kind: 'number' });
+         const field = { key: 'font', label: '\u5b57\u53f7 (em)', value: value.value, range: value.range, kind: 'number' };
+         const previous = fields.findIndex(function (item) { return item.key === field.key; });
+         if (previous >= 0) fields[previous] = field;
+         else fields.push(field);
          index += 1;
        }
      }
@@ -980,6 +972,10 @@ export function buildBannerModel(bbcode) {
  const root=makeBlock(null,'',[]);
  root.logicalId='banner:root'; root.stableId=root.logicalId;
  const slots=[]; const styleBlocks=[]; const diagnostics=legacy.errors.slice(); const slotByKey=new Map();
+ try { postListDomain.validateListSettings(snapshot); } catch(error) {
+  const token=Object.values(legacy.tokensById).find(token=>token.mode==='postList');
+  if(token) diagnostics.push({...makeError(error.message,token),code:'post-list-config'});
+ }
  legacy.resources.forEach(resource=>{
   const named=resource.pathKeys?.[0]!==SYSTEM_UNCATEGORIZED_KEY;
   const nameIndex=named?resource.pathTokenIds.indexOf(resource.nameTokenId):-1;

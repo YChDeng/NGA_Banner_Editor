@@ -1,4 +1,12 @@
 /* Current application chrome. Loaded last so legacy editor skins cannot override layout state. */
+.publish-card { text-align:left; }
+.publish-card h1 { margin:0 0 16px; }
+.publish-card [hidden] { display:none; }
+.publish-choice { display:grid; grid-template-columns:16px minmax(0,1fr); align-items:center; gap:6px; margin-bottom:12px; padding:10px; border:1px solid var(--line-soft); border-radius:var(--ui-radius); cursor:pointer; }
+.publish-choice input { margin:0; accent-color:var(--accent-main); }
+.publish-choice span { grid-column:2; color:var(--text-secondary); font-size:11px; overflow-wrap:anywhere; }
+.publish-card .post-setup-actions .dialog-primary { background:var(--accent-main); color:#fff; }
+.publish-card .post-setup-actions .dialog-secondary { background:var(--surface-main); color:var(--text-main); border-color:var(--line-strong); }
 .main-toolbar.main-toolbar {
   display:grid;
   grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
@@ -98,7 +106,7 @@
 .main-toolbar .banner-subject-input:focus { border-color:var(--accent-main); background:var(--surface-main); text-overflow:clip; }
 .main-toolbar .banner-subject-input[aria-invalid="true"] { border-color:var(--danger-main); color:var(--danger-main); }
 .toolbar-actions .banner-action:disabled { color:var(--text-secondary); opacity:.5; }
-.toolbar-actions #savePost { min-width:84px; }
+.toolbar-actions #savePost { min-width:0; }
 .toolbar-actions .toolbar-icon-action { width:27px; min-width:27px; padding:0; }
 
 .embedded-image-manager { --media-surface:color-mix(in srgb,var(--surface-subtle) 60%,var(--surface-raised)); container-type:inline-size; background:var(--media-surface); }
@@ -153,6 +161,13 @@
 .topic-pin-card input[type="radio"] { width:14px; min-width:14px; height:14px; min-height:14px; margin:0; accent-color:var(--accent-main); box-shadow:none!important; }
 .topic-pin-options { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px; }
 .topic-pin-card .post-setup-actions { margin-top:14px; }
+.topic-tools-description { color:var(--text-secondary); font-size:12px; line-height:1.6; }
+.topic-category-options { display:grid; gap:5px; max-height:300px; overflow:auto; }
+.topic-category-options label { padding:5px 8px; border-radius:var(--ui-radius); background:var(--surface-subtle); }
+.topic-category-options .category-note { margin-left:auto; color:var(--text-secondary); font-size:11px; }
+.topic-color-select { margin-bottom:12px; }
+.topic-color-select select { flex:1; min-width:0; }
+.topic-tools-card input[type="checkbox"] { width:14px; height:14px; min-height:14px; margin:0; accent-color:var(--accent-main); }
 .post-setup-card h1 { text-align:left; }
 .post-setup-card { display:grid; grid-template-columns:156px minmax(0,1fr); width:min(690px,calc(100vw - 32px)); padding:0; overflow:hidden; }
 .post-setup-main { min-width:0; padding:24px; }

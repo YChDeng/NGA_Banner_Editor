@@ -26,16 +26,18 @@
           </div>
         </div>
         <div class="toolbar-actions">
-          <button id="changePost" class="post-context-action" type="button" title="打开帖子"><i data-lucide="folder-open" aria-hidden="true"></i><span id="changePostLabel">打开帖子</span></button>
+          <button id="changePost" class="post-context-action toolbar-icon-action" type="button" title="打开帖子" aria-label="打开帖子"><i data-lucide="folder-open" aria-hidden="true"></i></button>
           <button id="exportPost" class="banner-action toolbar-icon-action" type="button" title="导出帖子代码到本地" aria-label="导出帖子" disabled><i data-lucide="download" aria-hidden="true"></i></button>
           <button id="openBannerExternal" class="banner-action toolbar-icon-action" type="button" title="在浏览器中打开" aria-label="在浏览器中打开" disabled><i data-lucide="external-link" aria-hidden="true"></i></button>
+          <button id="reimportPost" class="banner-action toolbar-icon-action" type="button" title="重新读取帖子" aria-label="重新读取帖子" disabled><i data-lucide="refresh-cw" aria-hidden="true"></i></button>
+          <button id="topicCategory" class="banner-action" type="button" title="主题分类" disabled><i data-lucide="brackets" aria-hidden="true"></i><span>主题分类</span></button>
           <div id="bannerSubjectControl" class="banner-subject-control">
             <button id="bannerSubjectDisplay" class="banner-subject-display" type="button" disabled aria-disabled="true"><span id="bannerSubjectText">未打开版头帖</span></button>
             <input id="bannerSubjectInput" class="banner-subject-input" type="text" maxlength="100" aria-label="版头帖标题" placeholder="版头帖标题" autocomplete="off" hidden>
           </div>
-          <button id="reimportPost" class="banner-action toolbar-icon-action" type="button" title="重新读取帖子" aria-label="重新读取" disabled><i data-lucide="refresh-cw" aria-hidden="true"></i></button>
-          <button id="savePost" class="banner-action" type="button" title="发布修改" disabled><i data-lucide="send" aria-hidden="true"></i><span id="savePostLabel">&#21457;&#24067;&#20462;&#25913;</span></button>
-          <button id="setTopicPin" class="banner-action" type="button" title="设置置顶" disabled><i data-lucide="arrow-up-to-line" aria-hidden="true"></i><span>设置置顶</span></button>
+          <button id="savePost" class="banner-action" type="button" title="发布帖子" disabled><i data-lucide="send" aria-hidden="true"></i><span id="savePostLabel">发布</span></button>
+          <button id="topicColor" class="banner-action" type="button" title="标题样式" disabled><i data-lucide="type" aria-hidden="true"></i><span>标题样式</span></button>
+          <button id="setTopicPin" class="banner-action" type="button" title="设置置顶" disabled><i data-lucide="arrow-up-to-line" aria-hidden="true"></i><span>置顶</span></button>
         </div>
       </header>
       <section class="editor-pane">
@@ -145,6 +147,15 @@
       <div class="post-setup-actions"><button class="dialog-primary" type="submit">保存</button><button id="savedPostCancel" class="dialog-secondary" type="button">取消</button></div>
     </form>
   </section>
+  <section id="publishDialog" class="login-gate" role="dialog" aria-modal="true" aria-labelledby="publishTitle" hidden>
+    <form id="publishForm" class="login-gate-card publish-card">
+      <h1 id="publishTitle">发布帖子</h1>
+      <label class="publish-choice"><input type="radio" name="publishMode" value="modify" checked>发布修改<span>将当前标题和正文保存到已打开的帖子</span></label>
+      <label class="publish-choice"><input type="radio" name="publishMode" value="new">发布为新主题<span id="publishBoard">正在读取版面信息…</span></label>
+      <p id="publishStatus" class="post-setup-status" role="status"></p>
+      <div class="post-setup-actions"><button id="publishSubmit" class="dialog-primary" type="submit">发布修改</button><button id="publishCancel" class="dialog-secondary" type="button">取消</button></div>
+    </form>
+  </section>
   <section id="topicPinDialog" class="login-gate topic-pin-dialog" role="dialog" aria-modal="true" aria-labelledby="topicPinTitle" hidden>
     <form id="topicPinForm" class="login-gate-card topic-pin-card">
       <h1 id="topicPinTitle">设置置顶</h1>
@@ -174,6 +185,23 @@
         <button id="topicPinSubmit" class="dialog-primary" type="submit">确定</button>
         <button id="topicPinCancel" class="dialog-secondary" type="button">取消</button>
       </div>
+    </form>
+  </section>
+  <section id="topicToolsDialog" class="login-gate" role="dialog" aria-modal="true" aria-labelledby="topicToolsTitle" hidden>
+    <form id="topicToolsForm" class="login-gate-card topic-pin-card topic-tools-card">
+      <h1 id="topicToolsTitle">主题分类</h1>
+      <p id="topicToolsDescription" class="topic-tools-description"></p>
+      <div id="topicCategoryOptions" class="topic-category-options"></div>
+      <div id="topicColorOptions" hidden>
+        <label class="topic-color-select">颜色<select name="color" aria-label="标题颜色"><option value="">无</option><option value="red">红色</option><option value="blue">蓝色</option><option value="green">绿色</option><option value="orange">橙色</option><option value="silver">银色</option></select></label>
+        <fieldset><legend>标题字体</legend><label><input type="checkbox" name="bold">粗体</label><label><input type="checkbox" name="italic">斜体</label><label><input type="checkbox" name="strike">划线</label></fieldset>
+        <div class="topic-pin-options">
+          <fieldset><legend>精华设置</legend><label><input type="radio" name="styleFeatured" value="keep" checked>不改变</label><label><input type="radio" name="styleFeatured" value="add">加入精华区</label><label><input type="radio" name="styleFeatured" value="remove">移出精华区</label></fieldset>
+          <fieldset><legend>推荐值</legend><label><input type="radio" name="styleRecommended" value="keep" checked>不改变</label><label><input type="radio" name="styleRecommended" value="add">增加推荐值</label><label><input type="radio" name="styleRecommended" value="remove">移除推荐值</label></fieldset>
+        </div>
+      </div>
+      <p id="topicToolsStatus" class="post-setup-status" role="status"></p>
+      <div class="post-setup-actions"><button id="topicToolsSubmit" class="dialog-primary" type="submit" disabled>确定</button><button id="topicToolsReload" class="dialog-secondary" type="button" hidden>重新加载</button><button id="topicToolsCancel" class="dialog-secondary" type="button">取消</button></div>
     </form>
   </section>
   <div id="resourceHoverPreview" class="resource-hover-preview" aria-hidden="true"><img alt=""></div>

@@ -162,7 +162,7 @@ function createNgaClient({ origin = 'https://bbs.nga.cn', onPayload = () => {}, 
   async function requestJson(ngaSession, url, form, signal, formOptions) {
     const requestForm = url.includes('/post.php') ? { __inchst: 'UTF-8', ...form } : form;
     const text = await requestText(ngaSession, url, {
-      method: 'POST', body: formBody(requestForm, formOptions), signal, allowHttpError: true,
+      method: 'POST', body: formBody(requestForm, formOptions), signal, allowHttpError: formOptions?.allowHttpError !== false,
       headers: { 'content-type': 'application/x-www-form-urlencoded; charset=UTF-8', origin, referer: origin + '/' }
     });
     const payload = parseNgaPayload(text, logger);

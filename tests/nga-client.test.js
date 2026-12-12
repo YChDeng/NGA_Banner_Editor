@@ -25,3 +25,10 @@ test('client transport decodes and reports every parsed payload', async () => {
   assert.equal(payload.data.ok, 1);
   assert.deepEqual(seen, [payload]);
 });
+
+test('submission-only operations can require HTTP success instead of treating HTTP failures as submissions', async () => {
+  const session = { fetch: async () => ({ ok: false, status: 403, headers: { get: () => 'application/json; charset=utf-8' }, arrayBuffer: async () => Buffer.from('{}') }) };
+  const client = createNgaClient({ logger: { error: () => {} } });
+  await assert.rejects(client.requestJson(session, 'https://bbs.nga.cn/nuke.php', {}, undefined, { allowHttpError: false }), /HTTP 403/);
+  assert.deepEqual(await client.requestJson(session, 'https://bbs.nga.cn/nuke.php', {}), {});
+});

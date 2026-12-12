@@ -239,12 +239,42 @@ test('TextSlot 跨行匹配 style 关闭标签并保留换行文本',()=>{
  assert.deepEqual(slot.source.textStyles.map(field=>[field.key,field.value]),[['color','#ffffff'],['font','1.125']]);
 });
 
+test('TextSlot 在最内层包裹标签结束，过滤语义 comment 且保留原始编辑范围',()=>{
+ const text='[style width 59.8 height 1.8 left 16 top 2 line-height 3 color #C4AC7D align left][style font 2.8][b][comment //$标题!文本][comment game_title_cn]鸣潮3.6版本剧情评分[/comment game_title_cn][/b][/style][/style]';
+ const slot=parse(text).slots[0];
+ assert.equal(slot.source.value,'鸣潮3.6版本剧情评分');
+ assert.equal(text.slice(slot.source.valueRange.start,slot.source.valueRange.end),'[comment game_title_cn]鸣潮3.6版本剧情评分[/comment game_title_cn]');
+ assert.equal(text.slice(slot.source.valueRange.end).startsWith('[/b]'),true);
+ assert.deepEqual(slot.source.textStyles.map(field=>[field.key,field.value]),[['color','#C4AC7D'],['font','2.8']]);
+ for(const tag of ['b','i','u','align','font','color','size','center']) {
+  const model=parse('['+tag+'][comment //$标题!文本]标题[/'+tag+']后续');
+  assert.equal(model.slots.find(slot=>slot.name==='标题').source.value,'标题');
+ }
+});
+
+test('TextSlot 编辑和清空保留 comment 标记，不把元信息写入可见文本',async()=>{
+ const {replaceTextContent,stripTextComments}=await import('../src/text-slot-content.js');
+ const source='[comment game_title_cn]旧标题[/comment game_title_cn]';
+ assert.equal(replaceTextContent(source,'新标题更长'),'[comment game_title_cn]新标题更长[/comment game_title_cn]');
+ assert.equal(replaceTextContent(source,''),'[comment game_title_cn][/comment game_title_cn]');
+ assert.equal(stripTextComments('甲[comment meta]乙[/comment meta]丙'),'甲乙丙');
+ const updated=replaceTextContent('甲[comment meta]乙[/comment meta]丙','全新文本');
+ assert.equal(stripTextComments(updated),'全新文本');
+ assert.ok(updated.includes('[comment meta]'));assert.ok(updated.includes('[/comment meta]'));
+});
+
 test('TextSlot 跨行时仍在嵌套 style 的正确边界结束',()=>{
  const text='[style color #ffffff][comment // $标题!文本]第一行\n[style font 0.9]强调[/style]\n第二行[/style][style][comment // $后续!文本]后续[/style]';
  const m=parse(text); const [title,following]=m.slots;
  assert.equal(title.source.value,'第一行\n[style font 0.9]强调[/style]\n第二行');
  assert.equal(following.source.value,'后续');
  assert.equal(m.diagnostics.length,0);
+});
+
+test('TextSlot 的同名 style 字段以内层值为准',()=>{
+ const text='[style color #C4AC7D][style color #cbc5b9 font 0.8][comment // $TX-03!文本]3.6其他[/style][/style]';
+ const slot=parse(text).slots[0];
+ assert.deepEqual(slot.source.textStyles.map(field=>[field.key,field.value]),[['color','#cbc5b9'],['font','0.8']]);
 });
 
 test('Slot 三态严格派生为 disabled/default/manual',()=>{

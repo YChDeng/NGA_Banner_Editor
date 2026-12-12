@@ -27,6 +27,18 @@ test('img size suffix stays an img tag',()=>{
   assert.ok(slice('number').includes('-50'));
   assert.ok(slice('url').includes('https://x.test/a.png'));
 });
+
+test('list directives highlight both # names, the destination URL and title slot name',()=>{
+  const text='[comment //$#list = bbs.nga.cn/read.php?pid=883861322]\n[comment //$#title_in_list = 具体介绍]\n[comment //$#new_in_list = head]';
+  const ranges=tokenizeBbcode(text),slice=t=>ranges.filter(r=>r.type===t).map(r=>text.slice(r.start,r.end));
+  assert.ok(slice('commentMarker').includes('#'));
+  assert.ok(slice('commentName').includes('list'));
+  assert.ok(slice('commentName').includes('title_in_list'));
+  assert.ok(slice('commentName').includes('new_in_list'));
+  assert.ok(slice('commentName').includes('head'));
+  assert.ok(slice('commentName').includes('具体介绍'));
+  assert.ok(slice('url').includes('bbs.nga.cn/read.php?pid=883861322'));
+});
 test('unknown brackets are not BBCode tags',()=>{
   assert.equal(isBbcodeTagName('okok'),false);
   assert.equal(isBbcodeTagName('url'),true);

@@ -71,7 +71,7 @@ function createDesktopMenu(options) {
           { label: '版头帖', submenu: [
             { label: '导出帖子代码…', click: () => sendAction('export-post') },
             { label: '重新读取', accelerator: 'CmdOrCtrl+Shift+R', click: () => sendAction('reimport') },
-            { label: '发布修改', accelerator: 'CmdOrCtrl+S', click: () => sendAction('publish') },
+            { label: '发布', accelerator: 'CmdOrCtrl+S', click: () => sendAction('publish') },
             { label: '设置置顶…', click: () => sendAction('set-topic-pin') }
           ] },
           { label: '图片资源帖', submenu: [

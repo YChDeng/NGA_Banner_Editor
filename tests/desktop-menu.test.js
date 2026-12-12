@@ -33,7 +33,7 @@ test('application menu preserves grouped post actions and Windows spacing', () =
   const file = template[0].submenu;
   assert.equal(file[0].label, '打开帖子…');
   assert.deepEqual(file.slice(1, 3).map((item) => item.label), ['版头帖', '图片资源帖']);
-  file[1].submenu.find((item) => item.label === '发布修改').click();
+  file[1].submenu.find((item) => item.label === '发布').click();
   assert.deepEqual(fixture('darwin').menu.buildApplicationTemplate()[0].label, 'NGA Banner Editor');
 });
 

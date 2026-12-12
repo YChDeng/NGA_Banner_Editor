@@ -5,11 +5,13 @@ import {hashText, validateReplacements, catalogDiagnosticRanges, resourceAnchorK
 import {catalogFingerprints,cacheResourceCounts} from './catalog-helpers.js';
 import {measurePerf} from './performance.js';
 import {buildBannerModel, SYSTEM_UNCATEGORIZED_KEY} from './banner-model.js';
+import {replaceTextContent} from './text-slot-content.js';
 import {comparePresentationItems, deriveResourceBindings, projectResourcePresentation} from './banner-model-view.js';
 import defaultSavedPosts from './default-saved-posts.json';
 import {
   createIcons,
   ArrowUpToLine,
+  Brackets,
   Download,
   ExternalLink,
   FilePenLine,
@@ -36,6 +38,7 @@ import {
   const SORT_MODES = new Set(['default', 'name-asc', 'name-desc']);
   const APP_ICONS = {
     ArrowUpToLine,
+    Brackets,
     Download,
     ExternalLink,
     FilePenLine,
@@ -81,8 +84,25 @@ import {
   const savePostLabel = document.getElementById('savePostLabel');
   const reimportPostButton = document.getElementById('reimportPost');
   const setTopicPinButton = document.getElementById('setTopicPin');
+  const topicCategoryButton = document.getElementById('topicCategory');
+  const topicColorButton = document.getElementById('topicColor');
+  const topicToolsDialog = document.getElementById('topicToolsDialog');
+  const topicToolsForm = document.getElementById('topicToolsForm');
+  const topicToolsTitle = document.getElementById('topicToolsTitle');
+  const topicToolsDescription = document.getElementById('topicToolsDescription');
+  const topicCategoryOptions = document.getElementById('topicCategoryOptions');
+  const topicColorOptions = document.getElementById('topicColorOptions');
+  const topicToolsStatus = document.getElementById('topicToolsStatus');
+  const topicToolsSubmit = document.getElementById('topicToolsSubmit');
+  const topicToolsCancel = document.getElementById('topicToolsCancel');
+  const topicToolsReload = document.getElementById('topicToolsReload');
   const changePostButton = document.getElementById('changePost');
-  const changePostLabel = document.getElementById('changePostLabel');
+  const publishDialog = document.getElementById('publishDialog');
+  const publishForm = document.getElementById('publishForm');
+  const publishSubmit = document.getElementById('publishSubmit');
+  const publishCancel = document.getElementById('publishCancel');
+  const publishStatus = document.getElementById('publishStatus');
+  let publishBoardReady = false;
   const bannerSubjectControl = document.getElementById('bannerSubjectControl');
   const bannerSubjectDisplay = document.getElementById('bannerSubjectDisplay');
   const bannerSubjectText = document.getElementById('bannerSubjectText');
@@ -169,6 +189,11 @@ import {
   let workspaceHistoryBusy = false;
   let publishing = false;
   let pinning = false;
+  let topicToolsKind = 'category';
+  let topicToolsGeneration = 0;
+  let topicToolsSaving = false;
+  let topicToolsPostKey = '';
+  let topicStyleFid = 0;
   let resourceSortMode = readSortMode();
   let simpleResourceSortMode = readSimpleSortMode();
   const directoryOpenState = new Map();
@@ -490,7 +515,6 @@ import {
     const media = postStatusText(loadedPost(currentMediaContext), '图片资源帖', '图片资源帖');
     setStatusbarItem(mediaPostStatus, media.text, media.tooltip);
     const banner = loadedPost(currentPostContext);
-    changePostLabel.textContent = '打开帖子';
     changePostButton.setAttribute('aria-label', '打开帖子');
     updateBannerSubjectEditor();
     updatePublishState();
@@ -524,7 +548,7 @@ import {
   }
 
   function lockWorkspace() {
-    appShell.inert = !authenticated || !postSetupGate.hidden || !topicPinDialog.hidden || !savedPostDialog.hidden;
+    appShell.inert = !authenticated || !postSetupGate.hidden || !topicPinDialog.hidden || !savedPostDialog.hidden || !publishDialog.hidden || !topicToolsDialog.hidden;
     postSetupGate.inert = !savedPostDialog.hidden;
   }
 
@@ -709,6 +733,113 @@ import {
 
   function postSetupFieldUrl(which) {
     return (which === 'banner' ? postSetupBannerUrl : postSetupImageUrl).value.trim();
+  }
+
+  function closeTopicTools() {
+    if (topicToolsSaving) return;
+    topicToolsGeneration += 1;
+    topicToolsDialog.hidden = true;
+    lockWorkspace();
+    (topicToolsKind === 'category' ? topicCategoryButton : topicColorButton).focus();
+  }
+
+  async function openTopicTools(kind) {
+    if (!editableBannerPost() || publishing || pinning || topicToolsSaving || (kind === 'color' && !isTopicPost(currentPostContext))) return;
+    if (document.activeElement === bannerSubjectInput && !commitBannerSubjectEdit()) return;
+    topicToolsKind = kind;
+    topicToolsPostKey = postContextKey(currentPostContext);
+    const generation = ++topicToolsGeneration;
+    topicToolsForm.reset();
+    topicToolsTitle.textContent = kind === 'category' ? '主题分类' : '标题样式';
+    topicToolsDescription.textContent = kind === 'category'
+      ? '选择分类后会添加到标题前，随发布帖子一起保存。'
+      : '立即提交主题样式及精华、推荐值设置，不发布正文。与网页端一致，改变颜色或字体会联动后两项，提交前可自行调整。';
+    topicCategoryOptions.replaceChildren();
+    topicCategoryOptions.hidden = kind !== 'category';
+    topicColorOptions.hidden = kind !== 'color';
+    topicColorOptions.querySelectorAll('input,select').forEach((control) => { control.disabled = true; });
+    topicToolsSubmit.disabled = true;
+    topicToolsReload.hidden = true;
+    topicToolsStatus.textContent = kind === 'category' ? '正在读取版面主题分类…' : '正在读取当前标题样式…';
+    topicToolsDialog.hidden = false;
+    lockWorkspace();
+    topicToolsCancel.focus();
+    try {
+      const result = kind === 'category' ? await window.bbcodePreview.getTopicCategories() : await window.bbcodePreview.getTopicColor();
+      if (generation !== topicToolsGeneration || topicToolsDialog.hidden) return;
+      if (topicToolsPostKey !== postContextKey(currentPostContext) || Number(result.tid) !== Number(currentPostContext.tid)) throw new Error('当前帖子已变化，请重新打开设置');
+      if (kind === 'category') {
+        for (const category of result.categories) {
+          const label = document.createElement('label');
+          const input = document.createElement('input');
+          input.type = 'radio'; input.name = 'category'; input.value = category.label;
+          input.addEventListener('change', () => { topicToolsSubmit.disabled = false; });
+          label.append(input, document.createTextNode(category.label));
+          if (category.official) {
+            const note = document.createElement('span'); note.className = 'category-note'; note.textContent = '版主指定'; label.append(note);
+          }
+          topicCategoryOptions.append(label);
+        }
+        topicToolsStatus.textContent = result.categories.length ? result.board.name + '（fid=' + result.board.fid + '）' : '该版面没有可选的主题分类。';
+        topicCategoryOptions.querySelector('input')?.focus();
+      } else {
+        topicStyleFid = Number(result.fid || 0);
+        topicToolsForm.elements.color.value = result.settings.color;
+        for (const key of ['bold', 'italic', 'strike']) topicToolsForm.elements[key].checked = result.settings[key];
+        topicColorOptions.querySelectorAll('input,select').forEach((control) => { control.disabled = false; });
+        topicToolsSubmit.disabled = false;
+        topicToolsStatus.textContent = '';
+        topicToolsForm.elements.color.focus();
+      }
+    } catch (error) {
+      if (generation !== topicToolsGeneration || topicToolsDialog.hidden) return;
+      topicToolsStatus.textContent = '加载失败：' + error.message;
+      topicToolsReload.hidden = false;
+    }
+  }
+
+  async function submitTopicTools(event) {
+    event.preventDefault();
+    if (topicToolsSubmit.disabled || topicToolsSaving) return;
+    if (topicToolsPostKey !== postContextKey(currentPostContext)) { topicToolsStatus.textContent = '当前帖子已变化，请重新打开设置'; return; }
+    if (topicToolsKind === 'category') {
+      const category = new FormData(topicToolsForm).get('category');
+      if (!category) return;
+      const previous = String(currentPostContext.subject || '');
+      const subject = (category + ' ' + previous).trim();
+      if (subject.length > 100) { topicToolsStatus.textContent = '添加分类后标题超过 100 个字符，请先缩短标题。'; return; }
+      subjectUndoStack.push({ before: previous, after: subject, bodyVersion: bodyHistoryVersion() });
+      subjectRedoStack.length = 0;
+      applyLocalBannerSubject(subject);
+      showBannerSubjectDisplay(subject);
+      updatePublishState();
+      closeTopicTools();
+      setStatus('主题分类已添加到标题，等待发布');
+      return;
+    }
+    topicToolsSaving = true;
+    const form = new FormData(topicToolsForm);
+    const settings = { tid: currentPostContext.tid, color: topicToolsForm.elements.color.value, featured: form.get('styleFeatured'), recommended: form.get('styleRecommended') };
+    for (const key of ['bold', 'italic', 'strike']) settings[key] = topicToolsForm.elements[key].checked;
+    topicToolsSubmit.disabled = true;
+    topicToolsCancel.disabled = true;
+    topicColorOptions.querySelectorAll('input,select').forEach((control) => { control.disabled = true; });
+    topicToolsStatus.textContent = '正在提交标题样式修改…';
+    try {
+      const result = await window.bbcodePreview.setTopicColor(settings);
+      topicToolsSaving = false;
+      closeTopicTools();
+      setStatus(result.message);
+      showOperationNotice({ outcome: 'success', phase: 'topic-color', message: result.message });
+    } catch (error) {
+      topicToolsStatus.textContent = '标题样式提交失败：' + error.message;
+    } finally {
+      topicToolsSaving = false;
+      topicToolsSubmit.disabled = false;
+      topicToolsCancel.disabled = false;
+      topicColorOptions.querySelectorAll('input,select').forEach((control) => { control.disabled = false; });
+      updatePublishState();
+    }
   }
 
   function setPostSetupFieldStatus(which, kind, text) {
@@ -1082,6 +1213,21 @@ import {
       else if (event.key === 'Escape') { event.preventDefault(); cancelBannerSubjectEdit(); }
     });
     setTopicPinButton.addEventListener('click', openTopicPinDialog);
+    topicCategoryButton.addEventListener('click', () => openTopicTools('category'));
+    topicColorButton.addEventListener('click', () => openTopicTools('color'));
+    topicToolsForm.addEventListener('submit', submitTopicTools);
+    topicColorOptions.addEventListener('change', (event) => {
+      if (!['color', 'bold', 'italic', 'strike'].includes(event.target.name)) return;
+      const hasStyle = topicToolsForm.elements.color.value || ['bold', 'italic', 'strike'].some((key) => topicToolsForm.elements[key].checked);
+      // Mirror adminui.colortopic: style changes outside fid=10 add featured/recommended;
+      // removing all styling (or changing it in fid=10) selects removal. Users can override.
+      const choice = hasStyle && topicStyleFid !== 10 ? 'add' : 'remove';
+      topicToolsForm.elements.styleFeatured.value = choice;
+      topicToolsForm.elements.styleRecommended.value = choice;
+    });
+    topicToolsCancel.addEventListener('click', closeTopicTools);
+    topicToolsReload.addEventListener('click', () => openTopicTools(topicToolsKind));
+    topicToolsDialog.addEventListener('pointerdown', (event) => { if (event.target === topicToolsDialog) closeTopicTools(); });
     topicPinForm.addEventListener('submit', submitTopicPin);
     topicPinCancel.addEventListener('click', closeTopicPinDialog);
     topicPinDialog.addEventListener('pointerdown', (event) => { if (event.target === topicPinDialog) closeTopicPinDialog(); });
@@ -1149,6 +1295,7 @@ import {
       if (event.key === 'Escape' && !errorDetailsPopover.hidden) { event.preventDefault(); closeErrorDetails(true); }
       else if (event.key === 'Escape' && !savedPostDialog.hidden) { event.preventDefault(); closeSavedPostDialog(); }
       else if (event.key === 'Escape' && !topicPinDialog.hidden && !pinning) { event.preventDefault(); closeTopicPinDialog(); }
+      else if (event.key === 'Escape' && !topicToolsDialog.hidden) { event.preventDefault(); closeTopicTools(); }
     });
     window.bbcodePreview.onMenuAction((action) => {
       if (action === 'setup-posts') openPostSetup();
@@ -1232,12 +1379,15 @@ import {
   // from what was imported. Re-import stays available as the way back to the authoritative source.
   function updatePublishState() {
     const unpublished = hasUnpublishedEdits();
-    savePostButton.disabled = publishing || !currentPostContext || !unpublished;
+    savePostButton.disabled = publishing || !currentPostContext;
     reimportPostButton.disabled = publishing || !currentPostContext;
     exportPostButton.disabled = !currentPostContext;
     openBannerExternalButton.disabled = !currentPostContext?.originalUrl;
     setTopicPinButton.disabled = publishing || pinning || !isTopicPost(currentPostContext);
     setTopicPinButton.title = currentPostContext && !isTopicPost(currentPostContext) ? '回复帖不能设置置顶' : '设置置顶';
+    topicCategoryButton.disabled = publishing || pinning || !editableBannerPost();
+    topicColorButton.disabled = publishing || pinning || !isTopicPost(currentPostContext);
+    topicColorButton.title = currentPostContext && !isTopicPost(currentPostContext) ? '回复帖不能设置主题标题样式' : '标题样式';
     unpublishedStatus.textContent = '待发布修改：' + (unpublished ? '有' : '无');
     unpublishedStatus.classList.toggle('has-changes', unpublished);
   }
@@ -1273,22 +1423,29 @@ import {
 
   async function importBannerPost(postUrl) {
     setStatus('正在打开帖子…');
-    const previousPostKey = postContextKey(currentPostContext);
     const result = await window.bbcodePreview.loadPost(postUrl);
-    currentPostContext = result.context;
+    const previewResult = await applyBannerPostContext(result.context, postUrl, { announceOpen: true });
+    return { ...result, previewError: previewResult?.error || '' };
+  }
+
+  async function applyBannerPostContext(context, postUrl, { announceOpen = false } = {}) {
+    const previousPostKey = postContextKey(currentPostContext);
+    currentPostContext = context;
     const switchedPost = previousPostKey !== postContextKey(currentPostContext);
-    updateLastWorkspace({ bannerUrl: String(postUrl || currentPostContext.requestedUrl || currentPostContext.originalUrl || '') });
+    postUrlInput.value = String(postUrl || context.requestedUrl || context.originalUrl || '');
+    updateLastWorkspace({ bannerUrl: postUrlInput.value });
     publishedContent = currentPostContext.content || '';
     publishedSubject = String(currentPostContext.subject || '');
     appEvents.emit('banner-subject-saved', { context: { tid: currentPostContext.tid, pid: currentPostContext.pid, subject: currentPostContext.subject, threadSubject: currentPostContext.threadSubject } });
     updateStatusbar();
     setSourceValue(currentPostContext.content || '');
     resetWorkspaceHistory();
-    const openedMessage = '已打开版头帖：' + postDisplayName(currentPostContext);
-    setStatus(openedMessage);
-    showOperationNotice({ outcome: 'success', phase: 'load-banner', message: openedMessage });
-    const previewResult = await renderImmediately(undefined, { clearPreviousPreviewOnFailure: switchedPost });
-    return { ...result, previewError: previewResult?.error || '' };
+    if (announceOpen) {
+      const openedMessage = '已打开版头帖：' + postDisplayName(currentPostContext);
+      setStatus(openedMessage);
+      showOperationNotice({ outcome: 'success', phase: 'load-banner', message: openedMessage });
+    }
+    return renderImmediately(undefined, { clearPreviousPreviewOnFailure: switchedPost });
   }
 
   function postContextKey(context) {
@@ -1377,6 +1534,91 @@ import {
     if (bannerImportResult?.previewError) setStatus(bannerImportResult.previewError, true);
   }
 
+  function closePublishDialog() {
+    if (publishing) return;
+    publishDialog.hidden = true;
+    lockWorkspace();
+    savePostButton.focus();
+  }
+
+  function updatePublishDialog() {
+    const creating = publishForm.elements.publishMode.value === 'new';
+    for (const input of publishForm.querySelectorAll('input')) input.disabled = publishing;
+    publishSubmit.textContent = creating ? '发布为新主题' : '发布修改';
+    publishSubmit.disabled = publishing || (creating ? !publishBoardReady : !hasUnpublishedEdits());
+  }
+
+  async function openPublishDialog() {
+    if (!currentPostContext || publishing) return;
+    if (document.activeElement === bannerSubjectInput && !commitBannerSubjectEdit()) return;
+    publishForm.reset();
+    publishBoardReady = false;
+    publishStatus.textContent = hasUnpublishedEdits() ? '' : '当前帖子没有待发布修改，可选择发布为新主题。';
+    document.getElementById('publishBoard').textContent = '正在读取版面信息…';
+    publishDialog.hidden = false;
+    lockWorkspace();
+    updatePublishDialog();
+    publishForm.querySelector('input:checked').focus();
+    const context = currentPostContext;
+    try {
+      const board = await window.bbcodePreview.getPublishBoard();
+      if (publishDialog.hidden || context !== currentPostContext) return;
+      publishBoardReady = true;
+      document.getElementById('publishBoard').textContent = board.stid
+        ? '发布到 ' + board.name + ' / ' + board.collectionName + '（fid=' + board.fid + '，stid=' + board.stid + '）'
+        : '发布到 ' + board.name + '（fid=' + board.fid + '）';
+    } catch (error) {
+      document.getElementById('publishBoard').textContent = '版面读取失败：' + error.message;
+    }
+    updatePublishDialog();
+  }
+
+  async function submitPublish(event) {
+    event.preventDefault();
+    if (publishing) return;
+    if (publishForm.elements.publishMode.value !== 'new') {
+      closePublishDialog();
+      return saveCurrentPost();
+    }
+    if (!publishBoardReady) return;
+    const subject = String(currentPostContext.subject || '').trim();
+    if (!subject || subject.length > 100) {
+      publishStatus.textContent = '请先在主界面设置非空标题，标题不能超过 100 个字符。';
+      return;
+    }
+    publishing = true;
+    publishCancel.disabled = true;
+    updatePublishState();
+    updatePublishDialog();
+    publishStatus.textContent = '正在发布新主题…';
+    showOperationNotice({ busy: true, phase: 'publish', message: '正在发布新主题…' });
+    try {
+      const result = await window.bbcodePreview.publishNewTopic(getSourceText(), subject);
+      publishDialog.hidden = true;
+      let message = result.message;
+      if (result.switched && result.context) {
+        try {
+          const preview = await applyBannerPostContext(result.context, result.redirectUrl);
+          if (preview?.error) message += '；预览失败：' + preview.error;
+        } catch (error) {
+          message += '；新主题已打开，但界面更新失败：' + error.message;
+        }
+      }
+      setStatus(message);
+      showOperationNotice({ outcome: 'success', phase: 'publish', message });
+    } catch (error) {
+      publishStatus.textContent = '发布失败：' + error.message;
+      showOperationNotice({ outcome: 'error', phase: 'publish', message: publishStatus.textContent });
+    } finally {
+      publishing = false;
+      publishCancel.disabled = false;
+      updatePublishState();
+      updatePublishDialog();
+      lockWorkspace();
+      if (publishDialog.hidden) savePostButton.focus();
+    }
+  }
+
   async function saveCurrentPost() {
     if (!currentPostContext) {
       setStatus('请先打开帖子', true);
@@ -1384,7 +1626,6 @@ import {
     }
     if (publishing || !hasUnpublishedEdits()) return;
     if (document.activeElement === bannerSubjectInput && !commitBannerSubjectEdit()) return;
-    if (!confirm('确认将当前正文和帖子标题发布到当前帖子？')) return;
     const submittedContent = getSourceText();
     const submittedSubject = String(currentPostContext.subject || '');
     publishing = true;
@@ -1416,7 +1657,7 @@ import {
     } finally {
       publishing = false;
       updatePublishState();
-      setTimeout(() => { if (!publishing) savePostLabel.textContent = '发布修改'; }, 1200);
+      setTimeout(() => { if (!publishing) savePostLabel.textContent = '发布'; }, 1200);
     }
   }
 
@@ -1577,9 +1818,10 @@ import {
     if (window.ubbcode.regexplock) window.ubbcode.regexplock = 0;
     const candidate = createPreviewCandidate(renderSequence);
     const previousArgsIds = new Set(Object.keys(window.ubbcode.bbscodeConvArgsSave || {}));
-    // 本地编辑器预览不能伪装成 NGA 置顶帖：opt 的 16 位会在原始解析器中
-    // 累计图片体积/像素并把超限图片替换为 about:blank。
-    const args={c:candidate.target,txt:txt.replace(/\r?\n/g,'<br/>'),opt:4|1|32768,noImg:0,fId:0,isSig:0,isLesser:true,maxWidthO:candidate.target};
+    // Preview the complete post, not a height-limited forum excerpt. Bit 4 caps fixsize
+    // at 21em and rejects valid 32.4em randomblocks. Sticky bits 16/4096 must remain off:
+    // they would introduce unrelated image-budget restrictions.
+    const args={c:candidate.target,txt:txt.replace(/\r?\n/g,'<br/>'),opt:1|32768,noImg:0,fId:0,isSig:0,isLesser:true,maxWidthO:candidate.target};
     try {
       measurePerf('nga.bbsCode',()=>{ window.ubbcode.bbsCode(args); hydrateRandomBlocks(candidate.target, candidate.argsId, txt); },{length:txt.length});
       candidate.argsIds = new Set(Object.keys(window.ubbcode.bbscodeConvArgsSave || {}).filter((argsId) => !previousArgsIds.has(argsId)));
@@ -2021,6 +2263,11 @@ import {
       return;
     }
     const txt = getSourceText();
+    replacements = replacements.map(item => {
+      const resource = currentResourceBindings.find(resource => resource.type === 'text' && resource.valueRange.start === item.start && resource.valueRange.end === item.end);
+      if (!resource || resource.valueSource == null || item.expected !== resource.value) return item;
+      return { ...item, value: replaceTextContent(resource.valueSource, item.value), expected: resource.valueSource };
+    });
     const checked = validateReplacements(txt, currentModel && currentModel.generation, replacements);
     if (!checked.ok) {
       if (checked.reason === 'overlap') { setStatus('这几处改动互相冲突，已取消', true); return; }
@@ -2586,7 +2833,12 @@ import {
   }
 
   loadPostButton?.addEventListener('click', loadPostFromUrl);
-  savePostButton.addEventListener('click', saveCurrentPost);
+  savePostButton.addEventListener('click', openPublishDialog);
+  publishForm.addEventListener('change', updatePublishDialog);
+  publishForm.addEventListener('submit', submitPublish);
+  publishCancel.addEventListener('click', closePublishDialog);
+  publishDialog.addEventListener('pointerdown', (event) => { if (event.target === publishDialog) closePublishDialog(); });
+  publishDialog.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); closePublishDialog(); } });
   operationNoticeClose?.addEventListener('click', () => { operationNotice.hidden = true; });
   reimportPostButton.addEventListener('click', reimportCurrentPost);
   resourceSort.value = resourceSortMode;
